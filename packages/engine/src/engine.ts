@@ -1,7 +1,7 @@
 import { handPoints, rankIndex, suitOf } from './cards';
 import { dealNewHand } from './deal';
 import { nextSeat, teamOf } from './types';
-import type { Seat } from './types';
+import type { Seat, Team } from './types';
 import type { GameEvent, GameState, Move, MoveResult } from './state';
 
 const err = (error: string): MoveResult => ({ ok: false, error });
@@ -135,7 +135,7 @@ function resolveTrick(s: GameState, events: GameEvent[]): void {
   events.push({ type: 'trick_won', seat: winner.seat, points: handPoints(cards) });
   s.trick = [];
   if (s.hands.every((h) => h.length === 0)) {
-    scoreHand(s, events); // Task 9; until then, stub below
+    scoreHand(s, events);
   } else {
     s.trickLeader = winner.seat;
     s.turn = winner.seat;
@@ -168,4 +168,26 @@ function maybeAutoReveal(s: GameState, events: GameEvent[]): void {
   }
 }
 
-function scoreHand(_s: GameState, _events: GameEvent[]): void {} // Task 9
+function scoreHand(s: GameState, events: GameEvent[]): void {
+  const bidder = s.highBid!.seat;
+  const bidderTeam = teamOf(bidder);
+  const bid = s.highBid!.value;
+  const points = handPoints(s.captured[bidderTeam]);
+  const made = points >= bid;
+  const base = bid <= 19 ? (made ? 1 : -2) : bid <= 24 ? (made ? 2 : -3) : made ? 3 : -4;
+  const cot = made ? s.trickCounts[bidderTeam] === 8 : s.trickCounts[(1 - bidderTeam) as Team] === 8;
+  const delta = cot ? base * 2 : base;
+  s.scores[bidderTeam] += delta;
+  s.lastHandResult = { hand: s.handNumber, bidder, bid, points, made, delta, cot };
+  events.push({ type: 'hand_scored', result: s.lastHandResult });
+
+  if (s.scores[bidderTeam] >= s.target) {
+    s.phase = 'match_complete';
+    s.winner = bidderTeam;
+    events.push({ type: 'match_won', team: bidderTeam });
+    return;
+  }
+  s.handNumber += 1;
+  s.dealer = nextSeat(s.dealer);
+  events.push(...dealNewHand(s));
+}
