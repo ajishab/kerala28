@@ -7,3 +7,4 @@ export * from './deal';
 export * from './engine';
 export * from './redact';
 export * from './legal';
+export * from './bot';
