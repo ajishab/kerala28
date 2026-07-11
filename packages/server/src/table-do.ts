@@ -38,6 +38,10 @@ interface StoredSeat {
   isBot: boolean;
   botControlled: boolean;
   anon: boolean;
+  /** Has this seat's websocket ever connected? Bots start true; humans start
+   *  false until their first handleWs. Distinguishes "never showed up" from
+   *  "connected, then disconnected" for abandonment purposes. */
+  everConnected: boolean;
 }
 
 interface Timers {
@@ -136,6 +140,7 @@ export class GameTable extends DurableObject<Env> {
         isBot: false,
         botControlled: false,
         anon: p.isAnonymous !== false,
+        everConnected: false,
       }));
     }
     await this.persistSeats();
@@ -153,7 +158,7 @@ export class GameTable extends DurableObject<Env> {
     const free = this.seats.findIndex((s) => s === null);
     if (free === -1) return Response.json({ error: 'table_full' }, { status: 409 });
     const anon = req.headers.get('x-is-anonymous') !== '0';
-    this.seats[free] = { playerId, handle, connected: false, isBot: false, botControlled: false, anon };
+    this.seats[free] = { playerId, handle, connected: false, isBot: false, botControlled: false, anon, everConnected: false };
     await this.persistSeats();
     this.broadcastSeats();
     if (this.seats.every((s) => s !== null) && !this.state) await this.startGame();
@@ -169,7 +174,7 @@ export class GameTable extends DurableObject<Env> {
     let filled = 0;
     for (const i of SEATS) {
       if (this.seats[i] === null) {
-        this.seats[i] = { playerId: null, handle: BOT_NAMES[i] ?? `Bot ${i}`, connected: true, isBot: true, botControlled: false, anon: false };
+        this.seats[i] = { playerId: null, handle: BOT_NAMES[i] ?? `Bot ${i}`, connected: true, isBot: true, botControlled: false, anon: false, everConnected: true };
         filled += 1;
       }
     }
@@ -370,9 +375,12 @@ export class GameTable extends DurableObject<Env> {
     if (won) {
       // Abandonment must be sampled synchronously at match end — finalizeMatch
       // runs after real network awaits, during which a deserter could reconnect.
+      // Grace-window-lenient (product decision 2026-07-11): only a bot-taken-over
+      // seat or a never-connected player is an abandoner; a disconnect still
+      // inside the reconnect window at match end is not.
       const abandoned = SEATS.map((i) => {
         const s = this.seats[i];
-        return s != null && !s.connected && !s.isBot;
+        return s != null && !s.isBot && (s.botControlled || !s.everConnected);
       }) as [boolean, boolean, boolean, boolean];
       this.ctx.waitUntil(this.finalizeMatch(cfg, gameId, won.team, abandoned).catch((err) => console.error('finalize failed', err)));
     }
@@ -430,7 +438,8 @@ export class GameTable extends DurableObject<Env> {
   }
 
   /** Spec §2.3 + §5: per-player Glicko-2 vs the pooled opposing pair;
-   *  abandoned = disconnected human at match end -> rated loss, partner frozen.
+   *  abandoned = bot took over the seat (or it never connected) at match end
+   *  -> rated loss, partner frozen.
    *  `abandoned` is snapshotted synchronously at match_won detection (see
    *  maybePersistBoundary) — never re-read live here, or a deserter
    *  reconnecting during finalizeMatch's awaits would erase abandonment. */
@@ -482,6 +491,7 @@ export class GameTable extends DurableObject<Env> {
     const s = this.seats[seat];
     if (s) {
       s.connected = true;
+      s.everConnected = true;
       s.botControlled = false;
     }
     delete this.timers.reconnect[seat as Seat];

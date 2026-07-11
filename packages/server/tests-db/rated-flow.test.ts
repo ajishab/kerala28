@@ -108,11 +108,14 @@ describe('rated match rating updates', () => {
   it('abandoner takes a rated loss; their partner gets NO rating write', async () => {
     ratingWrites.length = 0;
     // deserter = whichever of P(1)..P(4) we disconnect; partner = +2 seat.
-    // turnMs small so the stalled deserter seat auto-plays; reconnectMs huge so
-    // the seat is still !connected at match end (abandoned).
-    const stub = await ratedTable('rf-b', { turnMs: 250, reconnectMs: 600_000 });
+    // turnMs huge so the other three humans are never auto-played by the turn
+    // timer (they drive their own moves); reconnectMs tiny so the deserter's
+    // seat is bot-taken-over (botControlled) well before match end, which is
+    // what makes them an abandoner under the grace-window-lenient rule — the
+    // bot then plays their turns via runBots for the rest of the match.
+    const stub = await ratedTable('rf-b', { turnMs: 60_000, reconnectMs: 100 });
     const clients = await Promise.all([1, 2, 3, 4].map((n) => WsClient.doSocket(stub, P(n))));
-    const done = driver(clients.slice(1), () => {}, 45_000); // only 3 clients drive; deserter turns cost 250ms each
+    const done = driver(clients.slice(1), () => {}, 45_000); // only 3 clients drive; deserter's seat is bot-driven
     clients.forEach((c) => c.send({ type: 'resync' }));
     clients[0]!.close(); // P(1), seat 0 deserts immediately; partner is P(3), seat 2
     await done;
@@ -128,5 +131,28 @@ describe('rated match rating updates', () => {
     expect(writes.find((w) => w.p_user === P(3))).toBeUndefined(); // partner untouched
     // opponents (seats 1,3 = P(2), P(4)) both got writes
     expect(writes.filter((w) => w.p_user === P(2) || w.p_user === P(4))).toHaveLength(2);
+  }, 60_000);
+
+  it('a mid-match blip (disconnect inside the grace window at match end) is NOT abandonment', async () => {
+    ratingWrites.length = 0;
+    // Same shape as the abandonment test above (one player closes their socket
+    // mid-match and never returns) but with a huge reconnectMs, so the bot
+    // never takes over the seat — the disconnect is still inside the reconnect
+    // window when the match ends. Under the grace-window-lenient rule this is
+    // NOT abandonment: all four players get a normal rating write reflecting
+    // the actual table outcome, nobody is frozen.
+    const stub = await ratedTable('rf-c', { turnMs: 250, reconnectMs: 600_000 });
+    const clients = await Promise.all([1, 2, 3, 4].map((n) => WsClient.doSocket(stub, P(n))));
+    const done = driver(clients.slice(1), () => {}, 45_000); // only 3 clients drive; blipper's stalled turns auto-play at 250ms
+    clients.forEach((c) => c.send({ type: 'resync' }));
+    clients[0]!.close(); // P(1), seat 0 blips mid-match and never reconnects
+    await done;
+    clients.slice(1).forEach((c) => c.close());
+
+    await vi.waitFor(() => expect(ratingWrites.filter((w) => w.p_user.startsWith('00000000'))).toHaveLength(4), {
+      timeout: 5000,
+    });
+    const writes = ratingWrites.filter((w) => w.p_user.startsWith('00000000'));
+    expect(new Set(writes.map((w) => w.p_user)).size).toBe(4); // all four distinct users written, nobody frozen
   }, 60_000);
 });
