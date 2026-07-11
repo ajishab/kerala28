@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createGame } from '../src/deal';
 import { applyMove } from '../src/engine';
 import { legalMoves } from '../src/legal';
-import { viewFor } from '../src/redact';
+import { eventVisibleTo, viewFor } from '../src/redact';
 import { seedFrom, nextFloat } from '../src/rng';
 import type { CardId, Seat } from '../src/types';
 import type { GameState } from '../src/state';
@@ -47,9 +47,28 @@ describe('redaction invariant (security-critical)', () => {
         expect(moves.length).toBeGreaterThan(0);
         let v: number;
         [v, rs] = nextFloat(rs);
-        const r = applyMove(s, moves[Math.floor(v * moves.length)]!);
+        const move = moves[Math.floor(v * moves.length)]!;
+        const r = applyMove(s, move);
         if (!r.ok) throw new Error(r.error);
         handsScored += r.events.filter((e) => e.type === 'hand_scored').length;
+        // Transport-layer check: what each seat would receive over the wire
+        // (their own dealt events plus every public event) must mention no
+        // card beyond what the seat could already see before the move plus
+        // what the move itself made public (the played card, a revealed
+        // trump, cards dealt to that seat). Checked against the PRE-move
+        // state: a hand-ending move reshuffles the deck, so post-state
+        // hidden/visible sets say nothing about the finished hand's events.
+        for (const seat of [0, 1, 2, 3] as Seat[]) {
+          const visibleEvents = r.events.filter((e) => eventVisibleTo(e, seat));
+          const allowed = new Set([...allowedCards(s, seat)]);
+          if (move.type === 'PLAY') allowed.add(move.card);
+          if (r.events.some((e) => e.type === 'trump_revealed') && s.trumpCard) allowed.add(s.trumpCard);
+          for (const e of r.events) {
+            if (e.type === 'dealt' && e.visibleTo === seat) for (const c of e.cards) allowed.add(c);
+          }
+          const leaked = [...cardsIn(visibleEvents)].filter((c) => !allowed.has(c as CardId));
+          expect(leaked, `seat ${seat} leaked ${leaked.join(',')} via transport-filtered events in phase ${s.phase}`).toEqual([]);
+        }
         s = r.state;
       }
       // The negative-cutoff (cut) rule guarantees termination even under

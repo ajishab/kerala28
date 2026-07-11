@@ -1,6 +1,6 @@
 import { handPoints, suitOf } from './cards';
 import type { CardId, Seat, Suit, Team } from './types';
-import type { GameState, HandResult, Phase } from './state';
+import type { GameEvent, GameState, HandResult, Phase } from './state';
 
 export interface SeatView {
   seat: Seat; phase: Phase; turn: Seat; dealer: Seat;
@@ -17,6 +17,12 @@ export interface SeatView {
   capturedPoints: [number, number];
   lastHandResult: HandResult | null;
   winner: Team | null;
+}
+
+/** Transport rule: send an event to a seat iff this returns true. `dealt`
+ *  events are private to their recipient; everything else is public. */
+export function eventVisibleTo(e: GameEvent, seat: Seat): boolean {
+  return e.type !== 'dealt' || e.visibleTo === seat;
 }
 
 export function viewFor(s: GameState, seat: Seat): SeatView {
