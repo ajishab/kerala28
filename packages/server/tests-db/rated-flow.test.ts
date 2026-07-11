@@ -16,7 +16,7 @@ beforeAll(() => {
   // catch-alls for the Task-5 writes this flow also triggers
   fetchMock.get(origin).intercept({ method: 'POST', path: '/rest/v1/games' }).reply(201, '').persist();
   fetchMock.get(origin).intercept({ method: 'PATCH', path: /\/rest\/v1\/games\?.*/ }).reply(204, '').persist();
-  fetchMock.get(origin).intercept({ method: 'POST', path: '/rest/v1/game_events' }).reply(201, '').persist();
+  fetchMock.get(origin).intercept({ method: 'POST', path: '/rest/v1/game_events?on_conflict=game_id,seq' }).reply(201, '').persist();
   fetchMock.get(origin).intercept({ method: 'POST', path: '/rest/v1/rpc/record_result' }).reply(204, '').persist();
   // rating reads: every player starts at default (empty result set)
   fetchMock

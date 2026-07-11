@@ -368,7 +368,13 @@ export class GameTable extends DurableObject<Env> {
     this.ctx.waitUntil(this.flushEvents(cfg, gameId).catch((err) => console.error('event flush failed', err)));
     const won = events.find((e) => e.type === 'match_won');
     if (won) {
-      this.ctx.waitUntil(this.finalizeMatch(cfg, gameId, won.team).catch((err) => console.error('finalize failed', err)));
+      // Abandonment must be sampled synchronously at match end — finalizeMatch
+      // runs after real network awaits, during which a deserter could reconnect.
+      const abandoned = SEATS.map((i) => {
+        const s = this.seats[i];
+        return s != null && !s.connected && !s.isBot;
+      }) as [boolean, boolean, boolean, boolean];
+      this.ctx.waitUntil(this.finalizeMatch(cfg, gameId, won.team, abandoned).catch((err) => console.error('finalize failed', err)));
     }
   }
 
@@ -389,7 +395,12 @@ export class GameTable extends DurableObject<Env> {
     await this.ctx.storage.put('flushedSeq', this.flushedSeq);
   }
 
-  private async finalizeMatch(cfg: DbConfig, gameId: string, winnerTeam: 0 | 1): Promise<void> {
+  private async finalizeMatch(
+    cfg: DbConfig,
+    gameId: string,
+    winnerTeam: 0 | 1,
+    abandoned: [boolean, boolean, boolean, boolean],
+  ): Promise<void> {
     if (!this.config) return;
     await finishGame(cfg, gameId, winnerTeam);
     const context = this.config.rated ? 'ranked' : this.seats.some((s) => s?.isBot) ? 'bot' : 'private';
@@ -410,26 +421,31 @@ export class GameTable extends DurableObject<Env> {
     await Promise.all(results);
 
     if (this.config.rated && (this.config.format === 3 || this.config.format === 6)) {
-      await this.applyRatedUpdates(cfg, this.config.format, winnerTeam);
+      await this.applyRatedUpdates(cfg, this.config.format, winnerTeam, abandoned);
     }
   }
 
   /** Spec §2.3 + §5: per-player Glicko-2 vs the pooled opposing pair;
-   *  abandoned = disconnected human at match end -> rated loss, partner frozen. */
-  private async applyRatedUpdates(cfg: DbConfig, format: 3 | 6, winnerTeam: 0 | 1): Promise<void> {
+   *  abandoned = disconnected human at match end -> rated loss, partner frozen.
+   *  `abandoned` is snapshotted synchronously at match_won detection (see
+   *  maybePersistBoundary) — never re-read live here, or a deserter
+   *  reconnecting during finalizeMatch's awaits would erase abandonment. */
+  private async applyRatedUpdates(
+    cfg: DbConfig,
+    format: 3 | 6,
+    winnerTeam: 0 | 1,
+    abandoned: [boolean, boolean, boolean, boolean],
+  ): Promise<void> {
     const ids = SEATS.map((i) => this.seats[i]?.playerId ?? null);
     if (ids.some((id) => id === null)) return; // ranked tables are always 4 humans; bail if not
     const ratings = await Promise.all(
       ids.map((id) => getRating(cfg, id as string, format).then((r) => r ?? DEFAULT_RATING)),
     );
-    const playerAt = (i: 0 | 1 | 2 | 3): RatedPlayer => {
-      const s = this.seats[i]!;
-      return {
-        userId: ids[i] as string,
-        rating: ratings[i]!,
-        abandoned: !s.connected && !s.isBot,
-      };
-    };
+    const playerAt = (i: 0 | 1 | 2 | 3): RatedPlayer => ({
+      userId: ids[i] as string,
+      rating: ratings[i]!,
+      abandoned: abandoned[i],
+    });
     const teams: [[RatedPlayer, RatedPlayer], [RatedPlayer, RatedPlayer]] = [
       [playerAt(0), playerAt(2)], // team 0 = seats 0,2 (engine teamOf = seat % 2)
       [playerAt(1), playerAt(3)],
