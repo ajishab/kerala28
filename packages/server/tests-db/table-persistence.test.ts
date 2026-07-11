@@ -31,7 +31,7 @@ beforeAll(() => {
     .get(origin)
     .intercept({
       method: 'POST',
-      path: '/rest/v1/game_events',
+      path: '/rest/v1/game_events?on_conflict=game_id,seq',
       body: (b) => (eventBatches.push(...(JSON.parse(String(b)) as { game_id: string; seq: number }[])), true),
     })
     .reply(201, '')

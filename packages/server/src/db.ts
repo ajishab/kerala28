@@ -22,14 +22,14 @@ function safeId(id: string): string {
   return id;
 }
 
-async function rest(cfg: DbConfig, method: string, path: string, body?: unknown): Promise<Response> {
+async function rest(cfg: DbConfig, method: string, path: string, body?: unknown, prefer = 'return=minimal'): Promise<Response> {
   const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
     method,
     headers: {
       apikey: cfg.serviceKey,
       authorization: `Bearer ${cfg.serviceKey}`,
       'content-type': 'application/json',
-      prefer: 'return=minimal',
+      prefer,
     },
     body: body === undefined ? null : JSON.stringify(body),
   });
@@ -80,11 +80,14 @@ export async function insertGameEvents(
   rows: { seq: number; events: unknown }[],
 ): Promise<void> {
   if (rows.length === 0) return;
+  // Idempotent: a retried batch (response lost after a server-side commit)
+  // must not 409 on the (game_id, seq) PK and wedge the flush cursor forever.
   await rest(
     cfg,
     'POST',
-    'game_events',
+    'game_events?on_conflict=game_id,seq',
     rows.map((r) => ({ game_id: gameId, seq: r.seq, events: r.events })),
+    'return=minimal,resolution=ignore-duplicates',
   );
 }
 

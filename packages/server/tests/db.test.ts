@@ -66,13 +66,14 @@ describe('PostgREST calls', () => {
     await finishGame(CFG, 'g-1', 1);
   });
 
-  it('insertGameEvents POSTs batch rows', async () => {
+  it('insertGameEvents POSTs batch rows as an ignore-duplicates upsert', async () => {
     let body = '';
     fetchMock
       .get(origin)
       .intercept({
         method: 'POST',
-        path: '/rest/v1/game_events',
+        path: '/rest/v1/game_events?on_conflict=game_id,seq',
+        headers: (h) => h['prefer'] === 'return=minimal,resolution=ignore-duplicates',
         body: (b) => {
           body = String(b);
           return true;

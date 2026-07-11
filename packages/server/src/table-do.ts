@@ -52,6 +52,7 @@ export class GameTable extends DurableObject<Env> {
   private state: GameState | null = null;
   private seq = 0;
   private timers: Timers = { reconnect: {} };
+  // TODO(rematch): if a table ever hosts a second game (fresh config.gameId), flushedSeq must reset with it.
   private flushedSeq = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
