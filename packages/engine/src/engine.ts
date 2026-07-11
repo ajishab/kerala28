@@ -1,6 +1,7 @@
 import { handPoints, rankIndex, suitOf } from './cards';
 import { dealNewHand } from './deal';
 import { nextSeat, teamOf } from './types';
+import type { Seat } from './types';
 import type { GameEvent, GameState, Move, MoveResult } from './state';
 
 const err = (error: string): MoveResult => ({ ok: false, error });
@@ -142,9 +143,29 @@ function resolveTrick(s: GameState, events: GameEvent[]): void {
   }
 }
 
-/** Task 8 replaces these stubs. */
-function applyCallTrump(_s: GameState, _move: Move, _events: GameEvent[]): MoveResult {
-  return err('bad_phase');
+function applyCallTrump(s: GameState, move: Move, events: GameEvent[]): MoveResult {
+  if (s.trumpRevealed) return err('trump_already_revealed');
+  if (s.trick.length === 0) return err('cannot_call_when_leading');
+  const led = suitOf(s.trick[0]!.card);
+  if (s.hands[move.seat].some((c) => suitOf(c) === led)) return err('must_follow_suit');
+  revealTrump(s, events, move.seat, false);
+  s.mustPlayTrump = move.seat;
+  return { ok: true, state: s, events };
 }
-function maybeAutoReveal(_s: GameState, _events: GameEvent[]): void {}
+
+function revealTrump(s: GameState, events: GameEvent[], by: Seat, auto: boolean): void {
+  const bidder = s.highBid!.seat;
+  s.trumpRevealed = true;
+  s.hands[bidder].push(s.trumpCard!);
+  events.push({ type: 'trump_revealed', card: s.trumpCard!, by, auto });
+}
+
+function maybeAutoReveal(s: GameState, events: GameEvent[]): void {
+  if (s.phase !== 'playing' || s.trumpRevealed) return;
+  const bidder = s.highBid!.seat;
+  if (s.turn === bidder && s.hands[bidder].length === 0) {
+    revealTrump(s, events, bidder, true);
+  }
+}
+
 function scoreHand(_s: GameState, _events: GameEvent[]): void {} // Task 9
