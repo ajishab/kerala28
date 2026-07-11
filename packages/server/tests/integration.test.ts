@@ -138,4 +138,20 @@ describe('worker API', () => {
     // same player as creator -> idempotent seat 0, NOT a second seat for 'someone-else'
     expect((await res.json<{ seat: number }>()).seat).toBe(0);
   });
+
+  it('GET /api/me returns identity with empty stats when supabase is unconfigured', async () => {
+    const g = await guest();
+    const res = await SELF.fetch('https://example.com/api/me', {
+      headers: { authorization: `Bearer ${g.token}` },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      playerId: g.playerId,
+      handle: g.handle,
+      isAnonymous: true,
+      records: [],
+      ratings: [],
+    });
+    expect((await SELF.fetch('https://example.com/api/me')).status).toBe(401);
+  });
 });

@@ -1,5 +1,6 @@
 import { ENGINE_VERSION } from '@kerala28/engine';
 import { getJwks, guestHandle, mintToken, verifySupabaseJwt, verifyToken, type Identity } from './auth';
+import { dbConfig, getProfile, getRating } from './db';
 import { rateLimit } from './ratelimit';
 import type { Env } from './env';
 
@@ -72,9 +73,25 @@ export default {
       return Response.json({ token, playerId: identity.playerId, handle: identity.handle });
     }
 
-    if (url.pathname.startsWith('/api/tables') || url.pathname.startsWith('/api/queue')) {
+    if (url.pathname.startsWith('/api/tables') || url.pathname.startsWith('/api/queue') || url.pathname === '/api/me') {
       const id = await identify(req, env);
       if (!id) return Response.json({ error: 'unauthenticated' }, { status: 401 });
+
+      if (req.method === 'GET' && url.pathname === '/api/me') {
+        if (!rateLimit(`act:${id.playerId}`, 30, 60_000)) {
+          return Response.json({ error: 'rate_limited' }, { status: 429 });
+        }
+        const cfg = dbConfig(env);
+        const profile = cfg
+          ? await getProfile(cfg, id.playerId).catch(() => ({ records: [], ratings: [] }))
+          : { records: [], ratings: [] };
+        return Response.json({
+          playerId: id.playerId,
+          handle: id.handle,
+          isAnonymous: id.isAnonymous !== false,
+          ...profile,
+        });
+      }
 
       if (req.method === 'POST' && url.pathname === '/api/tables') {
         if (!rateLimit(`table:${id.playerId}`, 10, 60_000)) {
@@ -134,9 +151,12 @@ export default {
         }
         const format = url.searchParams.get('format');
         if (format !== '3' && format !== '6') return Response.json({ error: 'bad_format' }, { status: 400 });
+        const cfg = dbConfig(env);
+        const rating = cfg
+          ? await getRating(cfg, id.playerId, Number(format) as 3 | 6).catch(() => null)
+          : null;
         const mm = env.MATCHMAKER.get(env.MATCHMAKER.idFromName('global'));
-        // rating hardcoded until Plan 3 wires Glicko-2
-        return mm.fetch(forwardUpgrade(req, `https://do/queue?format=${format}&rating=1500`, id));
+        return mm.fetch(forwardUpgrade(req, `https://do/queue?format=${format}&rating=${rating?.rating ?? 1500}`, id));
       }
     }
 
