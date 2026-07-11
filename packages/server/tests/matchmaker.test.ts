@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import type { GameState } from '@kerala28/engine';
 import type { ServerMsg } from '../src/protocol';
@@ -14,13 +14,23 @@ async function queueSocket(playerId: string, format: 3 | 6, rating: number) {
   if (res.status !== 101 || !res.webSocket) throw new Error(`queue upgrade failed: ${res.status}`);
   const ws = res.webSocket;
   ws.accept();
+  const received: ServerMsg[] = [];
   const matched = new Promise<Extract<ServerMsg, { type: 'matched' }>>((resolve) => {
     ws.addEventListener('message', (e) => {
       const m = JSON.parse(e.data as string) as ServerMsg;
+      received.push(m);
       if (m.type === 'matched') resolve(m);
     });
   });
-  return { ws, matched };
+  return { ws, matched, received };
+}
+
+async function tableSeatIds(tableId: string): Promise<(string | null | undefined)[]> {
+  const stub = env.GAME_TABLE.get(env.GAME_TABLE.idFromName(tableId));
+  const seats = await runInDurableObject(stub, (_i, s) =>
+    s.storage.get<({ playerId: string | null } | null)[]>('seats'),
+  );
+  return (seats ?? []).map((seat) => seat?.playerId);
 }
 
 // Isolation mitigation (see task-9-report.md): the Matchmaker is a singleton DO
@@ -79,16 +89,18 @@ describe('Matchmaker', () => {
   it('keeps format queues separate', async () => {
     const three = await Promise.all(['a1', 'a2', 'a3'].map((p) => trackedQueueSocket(p, 3, 1500)));
     const six = await trackedQueueSocket('b1', 6, 1500);
-    // 3 in format-3 + 1 in format-6: nobody matches
-    await new Promise((r) => setTimeout(r, 300));
-    const settled = await Promise.race([
-      Promise.any([...three.map((e) => e.matched), six.matched]).then(() => 'matched'),
-      Promise.resolve('pending'),
-    ]);
-    expect(settled).toBe('pending');
     const fourth = await trackedQueueSocket('a4', 3, 1500);
     const results = await Promise.all([...three.map((e) => e.matched), fourth.matched]);
     expect(new Set(results.map((r) => r.tableId)).size).toBe(1);
+    expect(new Set(results.map((r) => r.seat)).size).toBe(4);
+    const tableId = results[0]!.tableId;
+    const ids = await tableSeatIds(tableId);
+    // The format-3 foursome's roster is exactly {a1,a2,a3,a4} -- b1 (format 6) is absent.
+    expect(new Set(ids)).toEqual(new Set(['a1', 'a2', 'a3', 'a4']));
+    // With only one format-6 player queued, tryMatch(6) can never seat a foursome, so b1
+    // must never have received anything -- checked AFTER the format-3 match concluded, on
+    // the real message log (not a resolved-vs-pending microtask race).
+    expect(six.received).toHaveLength(0);
     six.ws.close(1000, 'test done');
   });
 
@@ -134,15 +146,41 @@ describe('Matchmaker', () => {
   });
 
   it('leaving the queue (socket close) prevents matching', async () => {
-    const stayers = await Promise.all(['l1', 'l2', 'l3'].map((p) => trackedQueueSocket(p, 3, 1500)));
-    const leaver = await trackedQueueSocket('l4', 3, 1500);
-    leaver.ws.close(1000, 'changed my mind');
-    await new Promise((r) => setTimeout(r, 300));
-    const settled = await Promise.race([
-      Promise.any(stayers.map((e) => e.matched)).then(() => 'matched'),
-      Promise.resolve('pending'),
-    ]);
-    expect(settled).toBe('pending');
-    stayers.forEach((e) => e.ws.close(1000, 'test done'));
+    // Only 3 queued: no foursome is possible yet.
+    const l1 = await trackedQueueSocket('l1', 3, 1500);
+    const l2 = await trackedQueueSocket('l2', 3, 1500);
+    const l3 = await trackedQueueSocket('l3', 3, 1500);
+    // The client-side 'close' event is not a reliable signal here: closing this end starts
+    // the closing handshake, but under vitest-pool-workers/workerd a hibernatable DO socket
+    // whose webSocketClose handler is a no-op (Matchmaker's is) does not always echo the
+    // handshake back to this end within the test's lifetime, so this end's readyState can
+    // sit at CLOSING indefinitely from our perspective. What actually matters for
+    // format-isolation/leave semantics is the DO's own view: poll its getWebSockets() (the
+    // same readyState the queue() filter in matchmaker-do.ts consults) until l3's socket is
+    // no longer OPEN there.
+    l3.ws.close(1000, 'changed my mind');
+    await vi.waitFor(async () => {
+      const stillOpen = await runInDurableObject(mmStub(), (_i, s) =>
+        s
+          .getWebSockets()
+          .some(
+            (ws) =>
+              ws.readyState === WebSocket.READY_STATE_OPEN &&
+              (ws.deserializeAttachment() as { playerId: string }).playerId === 'l3',
+          ),
+      );
+      expect(stillOpen).toBe(false);
+    });
+    const l4 = await trackedQueueSocket('l4', 3, 1500);
+    const l5 = await trackedQueueSocket('l5', 3, 1500);
+    const results = await Promise.all([l1.matched, l2.matched, l4.matched, l5.matched]);
+    expect(new Set(results.map((r) => r.tableId)).size).toBe(1);
+    expect(new Set(results.map((r) => r.seat)).size).toBe(4);
+    const tableId = results[0]!.tableId;
+    const ids = await tableSeatIds(tableId);
+    // l3 left the queue before the match formed: the seated roster is exactly {l1,l2,l4,l5}.
+    expect(new Set(ids)).toEqual(new Set(['l1', 'l2', 'l4', 'l5']));
+    // l3 never received a 'matched' message (or anything else) after leaving.
+    expect(l3.received).toHaveLength(0);
   });
 });
