@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
-import { SELF } from 'cloudflare:test';
-import { verifySupabaseJwt } from '../src/auth';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { SELF, fetchMock } from 'cloudflare:test';
+import { ageJwksCacheForTests, getJwks, resetJwksCacheForTests, verifySupabaseJwt, type Jwk } from '../src/auth';
 import { makeKeys, signJwt } from './jwt-helpers';
 
 const NOW = () => Math.floor(Date.now() / 1000);
@@ -63,6 +63,66 @@ describe('verifySupabaseJwt', () => {
     expect(await verifySupabaseJwt('', [jwk])).toBeNull();
     const noSub = await signJwt(privateKey, 'test-key-1', { exp: NOW() + 3600 });
     expect(await verifySupabaseJwt(noSub, [jwk])).toBeNull();
+  });
+});
+
+describe('getJwks caching policy (bounded stale, never clobber)', () => {
+  const ENV = { SUPABASE_URL: 'https://jwks-test.example.com' };
+  const JWKS_PATH = '/auth/v1/.well-known/jwks.json';
+  const KEYS: Jwk[] = [{ kty: 'EC', crv: 'P-256', x: 'x', y: 'y', kid: 'k1', alg: 'ES256' }];
+  const TTL_MS = 10 * 60 * 1000;
+  const MAX_STALE_MS = 6 * 60 * 60 * 1000;
+
+  const origin = () => fetchMock.get(ENV.SUPABASE_URL);
+
+  beforeAll(() => {
+    fetchMock.activate();
+    fetchMock.disableNetConnect();
+  });
+  afterAll(() => {
+    fetchMock.deactivate();
+  });
+  beforeEach(() => {
+    resetJwksCacheForTests();
+  });
+  afterEach(() => {
+    fetchMock.assertNoPendingInterceptors();
+  });
+
+  it('caches a good JWKS response: second call within TTL does not re-fetch', async () => {
+    origin().intercept({ path: JWKS_PATH }).reply(200, JSON.stringify({ keys: KEYS }));
+    expect(await getJwks(ENV)).toEqual(KEYS);
+    // only one interceptor was registered; a second fetch would throw/leave it pending
+    expect(await getJwks(ENV)).toEqual(KEYS);
+  });
+
+  it('fails closed on a malformed 200 with no prior good keys', async () => {
+    origin().intercept({ path: JWKS_PATH }).reply(200, JSON.stringify({}));
+    expect(await getJwks(ENV)).toEqual([]);
+  });
+
+  it('serves stale keys past TTL on refresh failure, but fails closed past max-stale', async () => {
+    origin().intercept({ path: JWKS_PATH }).reply(200, JSON.stringify({ keys: KEYS }));
+    expect(await getJwks(ENV)).toEqual(KEYS);
+
+    // age past TTL (but not past max-stale); refresh fails with 500 -> stale keys served
+    ageJwksCacheForTests(TTL_MS + 1000);
+    origin().intercept({ path: JWKS_PATH }).reply(500, 'boom');
+    expect(await getJwks(ENV)).toEqual(KEYS);
+
+    // age past max-stale; refresh fails again -> fail closed
+    ageJwksCacheForTests(MAX_STALE_MS);
+    origin().intercept({ path: JWKS_PATH }).reply(500, 'boom');
+    expect(await getJwks(ENV)).toEqual([]);
+  });
+
+  it('a malformed 200 never clobbers previously good keys', async () => {
+    origin().intercept({ path: JWKS_PATH }).reply(200, JSON.stringify({ keys: KEYS }));
+    expect(await getJwks(ENV)).toEqual(KEYS);
+
+    ageJwksCacheForTests(TTL_MS + 1000);
+    origin().intercept({ path: JWKS_PATH }).reply(200, JSON.stringify({ unexpected: true }));
+    expect(await getJwks(ENV)).toEqual(KEYS); // stale-but-good, not []
   });
 });
 

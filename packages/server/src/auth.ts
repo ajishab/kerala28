@@ -115,7 +115,12 @@ export async function verifySupabaseJwt(token: string, keys: Jwk[]): Promise<Ide
   } catch {
     return null;
   }
-  const ok = await crypto.subtle.verify(params.ver, cryptoKey, sig, enc.encode(`${h}.${p}`));
+  let ok: boolean;
+  try {
+    ok = await crypto.subtle.verify(params.ver, cryptoKey, sig, enc.encode(`${h}.${p}`));
+  } catch {
+    return null;
+  }
   if (!ok) return null;
   if (typeof claims.sub !== 'string' || claims.sub.length === 0) return null;
   if (typeof claims.exp !== 'number' || claims.exp * 1000 <= Date.now()) return null;
@@ -132,24 +137,40 @@ export async function verifySupabaseJwt(token: string, keys: Jwk[]): Promise<Ide
   };
 }
 
-let jwksCache: { url: string; keys: Jwk[]; expires: number } | null = null;
+let jwksCache: { url: string; keys: Jwk[]; fetchedAt: number } | null = null;
 const JWKS_TTL_MS = 10 * 60 * 1000;
+/** Bound on serving stale keys during refresh failures: past this, fail closed. */
+const JWKS_MAX_STALE_MS = 6 * 60 * 60 * 1000;
 
-/** Fetch (and cache per-isolate) the Supabase project's JWKS. Returns [] when
- *  Supabase is not configured or the endpoint is unreachable (verification
- *  will then fail closed with null). */
+/** Test-only: clear the per-isolate JWKS cache. */
+export function resetJwksCacheForTests(): void {
+  jwksCache = null;
+}
+
+/** Test-only: age the cached JWKS entry by ms (to exercise TTL/stale paths). */
+export function ageJwksCacheForTests(ms: number): void {
+  if (jwksCache) jwksCache.fetchedAt -= ms;
+}
+
+/** Fetch (and cache per-isolate, 10-min TTL) the Supabase project's JWKS.
+ *  Refresh failures (network, non-2xx, malformed body) NEVER overwrite good
+ *  keys: the previous keyset keeps serving up to JWKS_MAX_STALE_MS, after
+ *  which this fails closed ([]). A malformed 200 is treated as a failure. */
 export async function getJwks(env: { SUPABASE_URL?: string }): Promise<Jwk[]> {
   if (!env.SUPABASE_URL) return [];
   const url = `${env.SUPABASE_URL}/auth/v1/.well-known/jwks.json`;
-  if (jwksCache && jwksCache.url === url && jwksCache.expires > Date.now()) return jwksCache.keys;
+  const now = Date.now();
+  if (jwksCache && jwksCache.url === url && now - jwksCache.fetchedAt < JWKS_TTL_MS) return jwksCache.keys;
+  const stale = (): Jwk[] =>
+    jwksCache && jwksCache.url === url && now - jwksCache.fetchedAt < JWKS_MAX_STALE_MS ? jwksCache.keys : [];
   try {
     const res = await fetch(url);
-    if (!res.ok) return jwksCache?.url === url ? jwksCache.keys : [];
+    if (!res.ok) return stale();
     const body = await res.json<{ keys?: Jwk[] }>();
-    const keys = Array.isArray(body.keys) ? body.keys : [];
-    jwksCache = { url, keys, expires: Date.now() + JWKS_TTL_MS };
-    return keys;
+    if (!Array.isArray(body.keys) || body.keys.length === 0) return stale(); // malformed 200 = failure, never clobber
+    jwksCache = { url, keys: body.keys, fetchedAt: now };
+    return body.keys;
   } catch {
-    return jwksCache?.url === url ? jwksCache.keys : [];
+    return stale();
   }
 }
