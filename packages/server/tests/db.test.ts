@@ -156,6 +156,12 @@ describe('PostgREST calls', () => {
     expect(profile.ratings).toEqual([{ format: 3, rating: 1520, rd: 210 }]);
   });
 
+  it('rejects ids that could smuggle postgrest filter syntax', async () => {
+    await expect(getRating(CFG, 'x,or=(id.eq.1)', 3)).rejects.toThrow(/unsafe id/);
+    await expect(finishGame(CFG, 'g)*(', 0)).rejects.toThrow(/unsafe id/);
+    await expect(getProfile(CFG, 'a.b(c)')).rejects.toThrow(/unsafe id/);
+  });
+
   it('throws on non-2xx', async () => {
     fetchMock.get(origin).intercept({ method: 'POST', path: '/rest/v1/games' }).reply(500, 'boom');
     await expect(

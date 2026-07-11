@@ -13,6 +13,15 @@ export function dbConfig(env: { SUPABASE_URL?: string; SUPABASE_SERVICE_KEY?: st
   return { url: env.SUPABASE_URL, serviceKey: env.SUPABASE_SERVICE_KEY };
 }
 
+/** Ids interpolated into PostgREST filter strings must be plain uuid-like
+ *  tokens — PostgREST gives , . ( ) * special meaning in filters. Callers
+ *  pass verified-identity playerIds or server-generated uuids; this guard
+ *  enforces that assumption instead of merely assuming it. */
+function safeId(id: string): string {
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) throw new Error('unsafe id for postgrest filter');
+  return id;
+}
+
 async function rest(cfg: DbConfig, method: string, path: string, body?: unknown): Promise<Response> {
   const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
     method,
@@ -59,7 +68,7 @@ export async function insertGame(cfg: DbConfig, g: GameRow): Promise<void> {
 }
 
 export async function finishGame(cfg: DbConfig, gameId: string, winnerTeam: 0 | 1): Promise<void> {
-  await rest(cfg, 'PATCH', `games?id=eq.${gameId}`, {
+  await rest(cfg, 'PATCH', `games?id=eq.${safeId(gameId)}`, {
     winner_team: winnerTeam,
     ended_at: new Date().toISOString(),
   });
@@ -95,7 +104,7 @@ export async function recordResult(
 export async function getRating(cfg: DbConfig, userId: string, format: 3 | 6): Promise<Rating | null> {
   const rows = await restJson<{ rating: number; rd: number; vol: number }[]>(
     cfg,
-    `ratings?user_id=eq.${userId}&format=eq.${format}&select=rating,rd,vol`,
+    `ratings?user_id=eq.${safeId(userId)}&format=eq.${format}&select=rating,rd,vol`,
   );
   const row = rows[0];
   return row ? { rating: row.rating, rd: row.rd, vol: row.vol } : null;
@@ -122,11 +131,11 @@ export async function getProfile(
   const [records, ratings] = await Promise.all([
     restJson<{ context: string; wins: number; losses: number }[]>(
       cfg,
-      `records?user_id=eq.${userId}&select=context,wins,losses`,
+      `records?user_id=eq.${safeId(userId)}&select=context,wins,losses`,
     ),
     restJson<{ format: number; rating: number; rd: number }[]>(
       cfg,
-      `ratings?user_id=eq.${userId}&select=format,rating,rd`,
+      `ratings?user_id=eq.${safeId(userId)}&select=format,rating,rd`,
     ),
   ]);
   return { records, ratings };
