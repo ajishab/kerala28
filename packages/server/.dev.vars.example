@@ -1,1 +1,3 @@
 DEV_AUTH_SECRET=change-me-for-local-dev
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_SERVICE_KEY=service-role-key-from-dashboard

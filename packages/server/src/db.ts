@@ -1,0 +1,133 @@
+import type { Rating } from './glicko';
+
+/** Minimal PostgREST client. Zero dependencies: Supabase is just HTTP.
+ *  Every function throws on non-2xx; callers own the fire-and-forget policy. */
+
+export interface DbConfig {
+  url: string;
+  serviceKey: string;
+}
+
+export function dbConfig(env: { SUPABASE_URL?: string; SUPABASE_SERVICE_KEY?: string }): DbConfig | null {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) return null;
+  return { url: env.SUPABASE_URL, serviceKey: env.SUPABASE_SERVICE_KEY };
+}
+
+async function rest(cfg: DbConfig, method: string, path: string, body?: unknown): Promise<Response> {
+  const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
+    method,
+    headers: {
+      apikey: cfg.serviceKey,
+      authorization: `Bearer ${cfg.serviceKey}`,
+      'content-type': 'application/json',
+      prefer: 'return=minimal',
+    },
+    body: body === undefined ? null : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    throw new Error(`postgrest ${path} -> ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  }
+  return res;
+}
+
+async function restJson<T>(cfg: DbConfig, path: string): Promise<T> {
+  const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
+    headers: { apikey: cfg.serviceKey, authorization: `Bearer ${cfg.serviceKey}` },
+  });
+  if (!res.ok) {
+    throw new Error(`postgrest ${path} -> ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  }
+  return res.json<T>();
+}
+
+export interface GameRow {
+  id: string;
+  tableId: string;
+  format: 1 | 3 | 6;
+  rated: boolean;
+  seats: { seat: number; playerId: string | null; handle: string; isBot: boolean }[];
+}
+
+export async function insertGame(cfg: DbConfig, g: GameRow): Promise<void> {
+  await rest(cfg, 'POST', 'games', {
+    id: g.id,
+    table_id: g.tableId,
+    format: g.format,
+    rated: g.rated,
+    seats: g.seats,
+  });
+}
+
+export async function finishGame(cfg: DbConfig, gameId: string, winnerTeam: 0 | 1): Promise<void> {
+  await rest(cfg, 'PATCH', `games?id=eq.${gameId}`, {
+    winner_team: winnerTeam,
+    ended_at: new Date().toISOString(),
+  });
+}
+
+export async function insertGameEvents(
+  cfg: DbConfig,
+  gameId: string,
+  rows: { seq: number; events: unknown }[],
+): Promise<void> {
+  if (rows.length === 0) return;
+  await rest(
+    cfg,
+    'POST',
+    'game_events',
+    rows.map((r) => ({ game_id: gameId, seq: r.seq, events: r.events })),
+  );
+}
+
+export async function recordResult(
+  cfg: DbConfig,
+  r: { userId: string; handle: string; isAnonymous: boolean; context: 'ranked' | 'casual' | 'private' | 'bot'; won: boolean },
+): Promise<void> {
+  await rest(cfg, 'POST', 'rpc/record_result', {
+    p_user: r.userId,
+    p_handle: r.handle,
+    p_anon: r.isAnonymous,
+    p_context: r.context,
+    p_won: r.won,
+  });
+}
+
+export async function getRating(cfg: DbConfig, userId: string, format: 3 | 6): Promise<Rating | null> {
+  const rows = await restJson<{ rating: number; rd: number; vol: number }[]>(
+    cfg,
+    `ratings?user_id=eq.${userId}&format=eq.${format}&select=rating,rd,vol`,
+  );
+  const row = rows[0];
+  return row ? { rating: row.rating, rd: row.rd, vol: row.vol } : null;
+}
+
+export async function applyRatingUpdate(cfg: DbConfig, userId: string, format: 3 | 6, r: Rating): Promise<void> {
+  await rest(cfg, 'POST', 'rpc/apply_rating_update', {
+    p_user: userId,
+    p_format: format,
+    p_rating: r.rating,
+    p_rd: r.rd,
+    p_vol: r.vol,
+    p_games_inc: 1,
+  });
+}
+
+export async function getProfile(
+  cfg: DbConfig,
+  userId: string,
+): Promise<{
+  records: { context: string; wins: number; losses: number }[];
+  ratings: { format: number; rating: number; rd: number }[];
+}> {
+  const [records, ratings] = await Promise.all([
+    restJson<{ context: string; wins: number; losses: number }[]>(
+      cfg,
+      `records?user_id=eq.${userId}&select=context,wins,losses`,
+    ),
+    restJson<{ format: number; rating: number; rd: number }[]>(
+      cfg,
+      `ratings?user_id=eq.${userId}&select=format,rating,rd`,
+    ),
+  ]);
+  return { records, ratings };
+}

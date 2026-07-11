@@ -1,0 +1,165 @@
+import { describe, it, expect, beforeAll, afterEach, afterAll } from 'vitest';
+import { fetchMock } from 'cloudflare:test';
+import {
+  applyRatingUpdate,
+  dbConfig,
+  finishGame,
+  getProfile,
+  getRating,
+  insertGame,
+  insertGameEvents,
+  recordResult,
+} from '../src/db';
+
+const CFG = { url: 'https://test-project.supabase.co', serviceKey: 'sk-test' };
+const origin = 'https://test-project.supabase.co';
+
+beforeAll(() => {
+  fetchMock.activate();
+  fetchMock.disableNetConnect();
+});
+afterEach(() => fetchMock.assertNoPendingInterceptors());
+afterAll(() => fetchMock.deactivate());
+
+describe('dbConfig', () => {
+  it('returns null unless both vars are set', () => {
+    expect(dbConfig({})).toBeNull();
+    expect(dbConfig({ SUPABASE_URL: 'https://x.co' })).toBeNull();
+    expect(dbConfig({ SUPABASE_URL: 'https://x.co', SUPABASE_SERVICE_KEY: 'k' })).toEqual({
+      url: 'https://x.co',
+      serviceKey: 'k',
+    });
+  });
+});
+
+describe('PostgREST calls', () => {
+  it('insertGame POSTs the games row with service headers and snake_case columns', async () => {
+    let body = '';
+    fetchMock
+      .get(origin)
+      .intercept({
+        method: 'POST',
+        path: '/rest/v1/games',
+        headers: (h) => h['apikey'] === 'sk-test' && h['authorization'] === 'Bearer sk-test',
+        body: (b) => {
+          body = String(b);
+          return true;
+        },
+      })
+      .reply(201, '', {});
+    await insertGame(CFG, {
+      id: 'g-1',
+      tableId: 'ABC234',
+      format: 3,
+      rated: true,
+      seats: [{ seat: 0, playerId: 'p1', handle: 'H', isBot: false }],
+    });
+    // interceptor consumed (afterEach asserts none pending) + column names exact
+    expect(JSON.parse(body)).toMatchObject({ id: 'g-1', table_id: 'ABC234', format: 3, rated: true });
+  });
+
+  it('finishGame PATCHes winner_team and ended_at', async () => {
+    fetchMock
+      .get(origin)
+      .intercept({ method: 'PATCH', path: '/rest/v1/games?id=eq.g-1' })
+      .reply(204, '');
+    await finishGame(CFG, 'g-1', 1);
+  });
+
+  it('insertGameEvents POSTs batch rows', async () => {
+    let body = '';
+    fetchMock
+      .get(origin)
+      .intercept({
+        method: 'POST',
+        path: '/rest/v1/game_events',
+        body: (b) => {
+          body = String(b);
+          return true;
+        },
+      })
+      .reply(201, '');
+    await insertGameEvents(CFG, 'g-1', [
+      { seq: 1, events: [{ type: 'hand_started' }] },
+      { seq: 2, events: [{ type: 'bid' }] },
+    ]);
+    const rows = JSON.parse(body) as { game_id: string; seq: number }[];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ game_id: 'g-1', seq: 1 });
+  });
+
+  it('recordResult calls the rpc with exact arg names', async () => {
+    let body = '';
+    fetchMock
+      .get(origin)
+      .intercept({
+        method: 'POST',
+        path: '/rest/v1/rpc/record_result',
+        body: (b) => {
+          body = String(b);
+          return true;
+        },
+      })
+      .reply(204, '');
+    await recordResult(CFG, { userId: 'u1', handle: 'H', isAnonymous: true, context: 'ranked', won: true });
+    expect(JSON.parse(body)).toEqual({ p_user: 'u1', p_handle: 'H', p_anon: true, p_context: 'ranked', p_won: true });
+  });
+
+  it('getRating parses a row and returns null for missing players', async () => {
+    fetchMock
+      .get(origin)
+      .intercept({ method: 'GET', path: /\/rest\/v1\/ratings\?.*user_id=eq\.u1.*/ })
+      .reply(200, JSON.stringify([{ rating: 1622.5, rd: 92.1, vol: 0.059 }]), {
+        headers: { 'content-type': 'application/json' },
+      });
+    expect(await getRating(CFG, 'u1', 3)).toEqual({ rating: 1622.5, rd: 92.1, vol: 0.059 });
+
+    fetchMock
+      .get(origin)
+      .intercept({ method: 'GET', path: /\/rest\/v1\/ratings\?.*user_id=eq\.u2.*/ })
+      .reply(200, '[]', { headers: { 'content-type': 'application/json' } });
+    expect(await getRating(CFG, 'u2', 3)).toBeNull();
+  });
+
+  it('applyRatingUpdate calls the rpc with games increment 1', async () => {
+    let body = '';
+    fetchMock
+      .get(origin)
+      .intercept({
+        method: 'POST',
+        path: '/rest/v1/rpc/apply_rating_update',
+        body: (b) => {
+          body = String(b);
+          return true;
+        },
+      })
+      .reply(204, '');
+    await applyRatingUpdate(CFG, 'u1', 6, { rating: 1490.2, rd: 180.4, vol: 0.06 });
+    expect(JSON.parse(body)).toEqual({ p_user: 'u1', p_format: 6, p_rating: 1490.2, p_rd: 180.4, p_vol: 0.06, p_games_inc: 1 });
+  });
+
+  it('getProfile fetches records and ratings in parallel', async () => {
+    fetchMock
+      .get(origin)
+      .intercept({ method: 'GET', path: /\/rest\/v1\/records\?.*user_id=eq\.u1.*/ })
+      .reply(200, JSON.stringify([{ context: 'bot', wins: 3, losses: 1 }]), {
+        headers: { 'content-type': 'application/json' },
+      });
+    fetchMock
+      .get(origin)
+      .intercept({ method: 'GET', path: /\/rest\/v1\/ratings\?.*user_id=eq\.u1.*/ })
+      .reply(200, JSON.stringify([{ format: 3, rating: 1520, rd: 210 }]), {
+        headers: { 'content-type': 'application/json' },
+      });
+    const profile = await getProfile(CFG, 'u1');
+    expect(profile.records).toEqual([{ context: 'bot', wins: 3, losses: 1 }]);
+    expect(profile.ratings).toEqual([{ format: 3, rating: 1520, rd: 210 }]);
+  });
+
+  it('throws on non-2xx', async () => {
+    fetchMock.get(origin).intercept({ method: 'POST', path: '/rest/v1/games' }).reply(500, 'boom');
+    await expect(
+      insertGame(CFG, { id: 'g', tableId: 'T', format: 1, rated: false, seats: [] }),
+    ).rejects.toThrow(/games.*500/);
+  });
+});
