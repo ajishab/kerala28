@@ -8,7 +8,7 @@ import {
 } from '@kerala28/engine';
 import type { GameEvent, GameState, Move, Seat } from '@kerala28/engine';
 import { DurableObject } from 'cloudflare:workers';
-import { PROTOCOL_VERSION, type SeatInfo, type ServerMsg } from './protocol';
+import { parseClientMsg, PROTOCOL_VERSION, type SeatInfo, type ServerMsg } from './protocol';
 import type { Env } from './env';
 
 export interface TableConfig {
@@ -30,6 +30,12 @@ interface StoredSeat {
 interface Timers {
   turn?: { deadline: number; seat: Seat; seq: number };
   reconnect: Partial<Record<Seat, number>>;
+}
+
+/** Hibernation attachment — the only state carried across DO hibernation per socket. */
+interface Attachment {
+  seat: Seat;
+  playerId: string;
 }
 
 const SEATS: readonly Seat[] = [0, 1, 2, 3];
@@ -59,6 +65,7 @@ export class GameTable extends DurableObject<Env> {
     const url = new URL(req.url);
     if (req.method === 'POST' && url.pathname === '/init') return this.handleInit(req);
     if (req.method === 'POST' && url.pathname === '/join') return this.handleJoin(req);
+    if (req.method === 'GET' && url.pathname === '/ws') return this.handleWs(req);
     return Response.json({ error: 'not_found' }, { status: 404 });
   }
 
@@ -152,7 +159,7 @@ export class GameTable extends DurableObject<Env> {
     await this.ctx.storage.put({ config: this.config, seats: this.seats });
   }
 
-  // ---- client messaging (sockets attach in Task 5) ------------------------
+  // ---- client messaging -----------------------------------------------
 
   private publicSeats(): SeatInfo[] {
     return SEATS.map((i) => {
@@ -192,5 +199,74 @@ export class GameTable extends DurableObject<Env> {
   private broadcastSeats(): void {
     const msg: ServerMsg = { type: 'seats', v: PROTOCOL_VERSION, seats: this.publicSeats() };
     for (const ws of this.ctx.getWebSockets()) this.send(ws, msg);
+  }
+
+  // ---- websockets -----------------------------------------------------
+
+  private handleWs(req: Request): Response {
+    if (req.headers.get('Upgrade') !== 'websocket') {
+      return Response.json({ error: 'expected_websocket' }, { status: 426 });
+    }
+    if (!this.config) return Response.json({ error: 'no_such_table' }, { status: 404 });
+    const playerId = req.headers.get('x-player-id');
+    const seat = this.seats.findIndex((s) => s !== null && s.playerId === playerId);
+    if (!playerId || seat === -1) return Response.json({ error: 'not_seated' }, { status: 403 });
+
+    for (const old of this.ctx.getWebSockets(String(seat))) old.close(4000, 'replaced');
+
+    const s = this.seats[seat];
+    if (s) {
+      s.connected = true;
+      s.botControlled = false;
+    }
+    delete this.timers.reconnect[seat as Seat];
+    void this.persistSeats();
+    // Notify already-registered peers before this socket joins the registry, so the
+    // connecting client doesn't receive a stale self-referential presence broadcast
+    // (its own connectedness is already reflected in the welcome message below).
+    this.broadcastSeats();
+
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    server.serializeAttachment({ seat: seat as Seat, playerId } satisfies Attachment);
+    this.ctx.acceptWebSocket(server, [String(seat)]);
+
+    this.send(server, this.msgFor(seat as Seat, null));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const msg = parseClientMsg(message);
+    const { seat } = ws.deserializeAttachment() as Attachment;
+    if (!msg) {
+      this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: 'bad_message' });
+      return;
+    }
+    if (msg.type === 'ping') {
+      this.send(ws, { type: 'pong', v: PROTOCOL_VERSION });
+      return;
+    }
+    if (msg.type === 'resync') {
+      this.send(ws, this.msgFor(seat, null));
+      return;
+    }
+    // msg.type === 'move' lands in Task 6
+    this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: 'not_implemented' });
+  }
+
+  override async webSocketClose(ws: WebSocket): Promise<void> {
+    const { seat } = ws.deserializeAttachment() as Attachment;
+    const remaining = this.ctx.getWebSockets(String(seat)).filter((w) => w !== ws);
+    if (remaining.length > 0) return; // this socket was replaced; seat still connected
+    const s = this.seats[seat];
+    if (!s) return;
+    s.connected = false;
+    await this.persistSeats();
+    this.broadcastSeats();
+  }
+
+  override async webSocketError(ws: WebSocket): Promise<void> {
+    await this.webSocketClose(ws);
   }
 }
