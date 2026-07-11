@@ -9,7 +9,17 @@ import {
 import type { GameEvent, GameState, Move, Seat } from '@kerala28/engine';
 import { DurableObject } from 'cloudflare:workers';
 import { parseClientMsg, PROTOCOL_VERSION, type SeatInfo, type ServerMsg } from './protocol';
-import { dbConfig, finishGame, insertGame, insertGameEvents, recordResult, type DbConfig } from './db';
+import {
+  applyRatingUpdate,
+  dbConfig,
+  finishGame,
+  getRating,
+  insertGame,
+  insertGameEvents,
+  recordResult,
+  type DbConfig,
+} from './db';
+import { DEFAULT_RATING, ratedMatchUpdate, type RatedPlayer } from './glicko';
 import type { Env } from './env';
 
 export interface TableConfig {
@@ -398,6 +408,38 @@ export class GameTable extends DurableObject<Env> {
       );
     }
     await Promise.all(results);
+
+    if (this.config.rated && (this.config.format === 3 || this.config.format === 6)) {
+      await this.applyRatedUpdates(cfg, this.config.format, winnerTeam);
+    }
+  }
+
+  /** Spec §2.3 + §5: per-player Glicko-2 vs the pooled opposing pair;
+   *  abandoned = disconnected human at match end -> rated loss, partner frozen. */
+  private async applyRatedUpdates(cfg: DbConfig, format: 3 | 6, winnerTeam: 0 | 1): Promise<void> {
+    const ids = SEATS.map((i) => this.seats[i]?.playerId ?? null);
+    if (ids.some((id) => id === null)) return; // ranked tables are always 4 humans; bail if not
+    const ratings = await Promise.all(
+      ids.map((id) => getRating(cfg, id as string, format).then((r) => r ?? DEFAULT_RATING)),
+    );
+    const playerAt = (i: 0 | 1 | 2 | 3): RatedPlayer => {
+      const s = this.seats[i]!;
+      return {
+        userId: ids[i] as string,
+        rating: ratings[i]!,
+        abandoned: !s.connected && !s.isBot,
+      };
+    };
+    const teams: [[RatedPlayer, RatedPlayer], [RatedPlayer, RatedPlayer]] = [
+      [playerAt(0), playerAt(2)], // team 0 = seats 0,2 (engine teamOf = seat % 2)
+      [playerAt(1), playerAt(3)],
+    ];
+    const updates = ratedMatchUpdate(teams, winnerTeam);
+    await Promise.all(
+      updates
+        .filter((u): u is { userId: string; rating: NonNullable<(typeof u)['rating']> } => u.rating !== null)
+        .map((u) => applyRatingUpdate(cfg, u.userId, format, u.rating)),
+    );
   }
 
   // ---- websockets -----------------------------------------------------
