@@ -93,6 +93,9 @@ export class GameTable extends DurableObject<Env> {
     if (body.players && (body.players.length !== 4 || body.players.some((p) => typeof p.playerId !== 'string' || typeof p.handle !== 'string'))) {
       return Response.json({ error: 'bad_players' }, { status: 400 });
     }
+    if (body.players && new Set(body.players.map((p) => p.playerId)).size !== body.players.length) {
+      return Response.json({ error: 'bad_players' }, { status: 400 });
+    }
     this.config = {
       tableId: body.tableId,
       format: body.format as 1 | 3 | 6,
@@ -333,7 +336,11 @@ export class GameTable extends DurableObject<Env> {
     }
     delete this.timers.reconnect[seat as Seat];
     void this.persistSeats();
-    void this.scheduleAlarm();
+    // Not just scheduleAlarm(): a seat reclaimed while bot-controlled had no turn deadline
+    // armed (armTurnTimer skips bot seats), so re-derive the timer state now that this seat
+    // is human again. The keep-guard in armTurnTimer (same seat/seq) still protects an
+    // already-armed deadline for an unrelated seat's turn from being clobbered.
+    void this.armTurnTimer();
     // Notify already-registered peers before this socket joins the registry, so the
     // connecting client doesn't receive a stale self-referential presence broadcast
     // (its own connectedness is already reflected in the welcome message below).

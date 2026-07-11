@@ -112,6 +112,20 @@ describe('worker API', () => {
     expect(limited).toBe(true);
   });
 
+  it('rate-limits table actions per player', async () => {
+    const host = await guest();
+    const created = await api('/api/tables', host.token, { format: 1 });
+    const { tableId } = await created.json<{ tableId: string }>();
+    let limited = false;
+    // join is idempotent for an already-seated player (returns the same seat), so looping it
+    // exercises the actions-route limiter (30/min) without perturbing table state.
+    for (let i = 0; i < 35; i++) {
+      const res = await api(`/api/tables/${tableId}/join`, host.token);
+      if (res.status === 429) limited = true;
+    }
+    expect(limited).toBe(true);
+  });
+
   it('never trusts client-supplied identity headers', async () => {
     const g = await guest();
     const created = await api('/api/tables', g.token, { format: 1 });

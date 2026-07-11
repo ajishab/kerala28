@@ -104,6 +104,9 @@ export default {
       // ("no_such_table") for any well-formed id that was never initialized.
       const tableMatch = url.pathname.match(/^\/api\/tables\/([A-Za-z0-9-]{1,64})\/(join|fill-bots|ws)$/);
       if (tableMatch) {
+        if (!rateLimit(`act:${id.playerId}`, 30, 60_000)) {
+          return Response.json({ error: 'rate_limited' }, { status: 429 });
+        }
         const code = tableMatch[1]!;
         const action = tableMatch[2]!;
         const stub = tableStub(env, code);
@@ -116,6 +119,9 @@ export default {
       }
 
       if (req.method === 'GET' && url.pathname === '/api/queue/ws') {
+        if (!rateLimit(`queue:${id.playerId}`, 10, 60_000)) {
+          return Response.json({ error: 'rate_limited' }, { status: 429 });
+        }
         const format = url.searchParams.get('format');
         if (format !== '3' && format !== '6') return Response.json({ error: 'bad_format' }, { status: 400 });
         const mm = env.MATCHMAKER.get(env.MATCHMAKER.idFromName('global'));
