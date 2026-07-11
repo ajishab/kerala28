@@ -117,7 +117,7 @@ function applyPlaying(s: GameState, move: Move, events: GameEvent[]): MoveResult
     resolveTrick(s, events);
   } else {
     s.turn = nextSeat(s.turn);
-    maybeAutoReveal(s, events); // no-op until Task 8
+    maybeAutoReveal(s, events);
   }
   return { ok: true, state: s, events };
 }

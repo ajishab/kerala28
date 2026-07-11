@@ -92,4 +92,21 @@ describe('calling trump', () => {
       expect(s2.trumpRevealed || s2.hands[1].length === 0).toBe(true);
     }
   });
+
+  it('auto-reveals mid-trick when the turn reaches an empty-handed bidder', () => {
+    const s = scenario();
+    // trick 8: seat 0 leads, bidder (seat 1) is empty; concealed 7H must auto-return
+    s.hands = [['KC'], [], ['JC'], ['AC']] as GameState['hands'];
+    s.trickCounts = [4, 3];
+    s.captured = [[], []];
+    s.turn = 0;
+    s.trickLeader = 0;
+    const { state: s2, events } = mustOk(applyMove(s, { type: 'PLAY', seat: 0, card: 'KC' }));
+    expect(events).toContainEqual({ type: 'trump_revealed', card: '7H', by: 1, auto: true });
+    expect(s2.trumpRevealed).toBe(true);
+    expect(s2.hands[1]).toEqual(['7H']);
+    expect(s2.turn).toBe(1);
+    // bidder can now play the returned card (void in clubs)
+    expect(applyMove(s2, { type: 'PLAY', seat: 1, card: '7H' })).toMatchObject({ ok: true });
+  });
 });
