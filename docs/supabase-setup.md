@@ -9,11 +9,14 @@ already wired and silently no-ops until the secrets below exist.
 
 1. https://supabase.com → New project (free tier). Name: `kerala28`.
    Region: pick the closest to your player base (e.g. `ap-south-1` Mumbai).
+   The form requires setting a database password — store it somewhere safe
+   (it is not needed by the Worker; only for direct database access).
 2. Note the project URL: `https://<project-ref>.supabase.co`.
 
 ## 2. Enable anonymous sign-ins
 
-Dashboard → Authentication → Sign In / Up → enable **Anonymous sign-ins**.
+Dashboard → Authentication → Sign In / Providers → User Signups → enable
+**Allow anonymous sign-ins**.
 (Guests call `supabase.auth.signInAnonymously()` from the PWA in Plan 4;
 upgrading later via email/social keeps the same user id — spec §1.3.)
 
@@ -25,11 +28,14 @@ tables (`if not exists`) and functions (`create or replace`).
 
 ## 4. Wire the Worker
 
-Secrets (Dashboard → Project Settings → API):
+Secrets (Dashboard → Project Settings → API Keys):
 
 - `SUPABASE_URL` = the project URL
-- `SUPABASE_SERVICE_KEY` = the `service_role` secret key (NOT the anon key —
-  and never expose it to a browser)
+- `SUPABASE_SERVICE_KEY` = a secret server key (NOT the anon/publishable key —
+  and never expose it to a browser). Supabase's current key system lists a
+  secret key (`sb_secret_...`) under Settings → API Keys; the legacy
+  `service_role` JWT key lives under the "Legacy API Keys" tab. EITHER works
+  here — the Worker sends it as both `apikey` and the Bearer token.
 
 Local dev: put both in `packages/server/.dev.vars` (gitignored).
 Deployed: `wrangler secret put SUPABASE_URL` and

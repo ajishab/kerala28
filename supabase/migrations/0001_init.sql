@@ -33,7 +33,7 @@ create table if not exists games (
   format smallint not null check (format in (1, 3, 6)),
   rated boolean not null,
   seats jsonb not null,           -- [{seat, playerId|null, handle, isBot}]
-  winner_team smallint,           -- null until finished; 0|1
+  winner_team smallint check (winner_team is null or winner_team in (0, 1)),  -- null until finished; 0|1
   started_at timestamptz not null default now(),
   ended_at timestamptz
 );
@@ -52,13 +52,13 @@ create table if not exists game_events (
 create or replace function record_result(
   p_user uuid, p_handle text, p_anon boolean, p_context text, p_won boolean
 ) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = '' as $$
 begin
-  insert into users (id, handle, is_anonymous)
+  insert into public.users (id, handle, is_anonymous)
   values (p_user, p_handle, p_anon)
   on conflict (id) do update set handle = excluded.handle, is_anonymous = excluded.is_anonymous;
 
-  insert into records (user_id, context, wins, losses)
+  insert into public.records (user_id, context, wins, losses)
   values (p_user, p_context, case when p_won then 1 else 0 end, case when p_won then 0 else 1 end)
   on conflict (user_id, context) do update set
     wins = records.wins + case when p_won then 1 else 0 end,
@@ -69,13 +69,13 @@ end $$;
 create or replace function apply_rating_update(
   p_user uuid, p_format smallint, p_rating real, p_rd real, p_vol real, p_games_inc integer
 ) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = '' as $$
 begin
-  insert into users (id, handle, is_anonymous)
+  insert into public.users (id, handle, is_anonymous)
   values (p_user, 'unknown', true)
   on conflict (id) do nothing;
 
-  insert into ratings (user_id, format, rating, rd, vol, games)
+  insert into public.ratings (user_id, format, rating, rd, vol, games)
   values (p_user, p_format, p_rating, p_rd, p_vol, p_games_inc)
   on conflict (user_id, format) do update set
     rating = excluded.rating,
@@ -95,7 +95,14 @@ alter table games enable row level security;
 alter table game_events enable row level security;
 
 -- Locked down by default; rpc functions are security definer and therefore
--- still work for the service key. Revoke execute from anon/authenticated so
--- browser clients cannot call the write rpcs directly.
-revoke execute on function record_result(uuid, text, boolean, text, boolean) from anon, authenticated;
-revoke execute on function apply_rating_update(uuid, smallint, real, real, real, integer) from anon, authenticated;
+-- still work for the service key. Postgres auto-grants EXECUTE to PUBLIC on
+-- new functions and privilege checks OR across grants, so PUBLIC must be
+-- revoked too — otherwise anon/authenticated could still call the write rpcs
+-- via PostgREST despite the role-specific revokes.
+revoke execute on function record_result(uuid, text, boolean, text, boolean) from public, anon, authenticated;
+revoke execute on function apply_rating_update(uuid, smallint, real, real, real, integer) from public, anon, authenticated;
+
+-- Explicit grants for the Worker's role (removes reliance on Supabase's
+-- default bootstrap grants).
+grant execute on function record_result(uuid, text, boolean, text, boolean) to service_role;
+grant execute on function apply_rating_update(uuid, smallint, real, real, real, integer) to service_role;
