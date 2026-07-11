@@ -114,6 +114,23 @@ describe('scoring', () => {
     expect(state.lastHandResult).toMatchObject({ cot: true });
   });
 
+  it('cot doubles a failed bid too: defenders take all 8 tricks', () => {
+    const s = endgame({
+      bid: 14,
+      capturedBidderTeam: [], // 0 pts — bidder team never captures anything
+      capturedDefenders: ['JS', '9S', 'AS', '10S', 'JD', '9D', 'AD', '10D', 'JH', '9H', 'AH', '10H'],
+      trickCounts: [7, 0],
+      // seat1 (bidder) leads 9C; seat2 (defender) wins with JC; all follow suit.
+      lastTrickHands: [['7C'], ['9C'], ['JC'], ['8C']] as GameState['hands'],
+      target: 4, // the resulting -4 hits -target, ending the match so a fresh deal doesn't reset trickCounts
+    });
+    const { state } = playLastTrick(s);
+    // failed (0 < 14) + defenders took all 8 tricks → -2 * 2
+    expect(state.trickCounts).toEqual([8, 0]);
+    expect(state.lastHandResult).toMatchObject({ made: false, delta: -4, cot: true });
+    expect(state.scores).toEqual([0, -4]);
+  });
+
   it('falling to -target completes the match with the opposing team winning (cut rule)', () => {
     // bidder team (team 1) at -4 fails a low bid: -2 → -6 = -target → team 0 wins
     const s = endgame({
