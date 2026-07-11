@@ -5,3 +5,5 @@ export * from './rng';
 export * from './state';
 export * from './deal';
 export * from './engine';
+export * from './redact';
+export * from './legal';
