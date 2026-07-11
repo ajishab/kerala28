@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { SELF, fetchMock } from 'cloudflare:test';
 import { guest } from '../tests/ws-helpers';
 

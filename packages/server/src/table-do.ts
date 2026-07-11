@@ -402,7 +402,9 @@ export class GameTable extends DurableObject<Env> {
     abandoned: [boolean, boolean, boolean, boolean],
   ): Promise<void> {
     if (!this.config) return;
-    await finishGame(cfg, gameId, winnerTeam);
+    // Phases fail independently: a transient failure in one write must not
+    // skip the others — finalize runs exactly once per match.
+    await finishGame(cfg, gameId, winnerTeam).catch((err) => console.error('finishGame failed', err));
     const context = this.config.rated ? 'ranked' : this.seats.some((s) => s?.isBot) ? 'bot' : 'private';
     const results: Promise<void>[] = [];
     for (const i of SEATS) {
@@ -415,13 +417,15 @@ export class GameTable extends DurableObject<Env> {
           isAnonymous: s.anon,
           context,
           won: i % 2 === winnerTeam,
-        }),
+        }).catch((err) => console.error('recordResult failed', err)),
       );
     }
     await Promise.all(results);
 
     if (this.config.rated && (this.config.format === 3 || this.config.format === 6)) {
-      await this.applyRatedUpdates(cfg, this.config.format, winnerTeam, abandoned);
+      await this.applyRatedUpdates(cfg, this.config.format, winnerTeam, abandoned).catch((err) =>
+        console.error('applyRatedUpdates failed', err),
+      );
     }
   }
 
@@ -454,7 +458,11 @@ export class GameTable extends DurableObject<Env> {
     await Promise.all(
       updates
         .filter((u): u is { userId: string; rating: NonNullable<(typeof u)['rating']> } => u.rating !== null)
-        .map((u) => applyRatingUpdate(cfg, u.userId, format, u.rating)),
+        .map((u) =>
+          applyRatingUpdate(cfg, u.userId, format, u.rating).catch((err) =>
+            console.error('applyRatingUpdate failed', err),
+          ),
+        ),
     );
   }
 
