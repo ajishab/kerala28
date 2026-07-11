@@ -4,3 +4,4 @@ export * from './cards';
 export * from './rng';
 export * from './state';
 export * from './deal';
+export * from './engine';
