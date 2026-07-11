@@ -114,6 +114,25 @@ describe('scoring', () => {
     expect(state.lastHandResult).toMatchObject({ cot: true });
   });
 
+  it('falling to -target completes the match with the opposing team winning (cut rule)', () => {
+    // bidder team (team 1) at -4 fails a low bid: -2 → -6 = -target → team 0 wins
+    const s = endgame({
+      bid: 14,
+      capturedBidderTeam: ['KD', 'QD', '8D', '7D'], // 0 pts; last trick adds only 3 → fails 14
+      capturedDefenders: ['JS', '9S', 'AS', '10S', 'JD', '9D', 'AD', '10D', 'JC', '9C', 'AC', '10C'],
+      trickCounts: [6, 1],
+      lastTrickHands: structuredClone(lastHands),
+      scores: [0, -4],
+      target: 6,
+    });
+    const { state, events } = playLastTrick(s);
+    expect(state.scores).toEqual([0, -6]);
+    expect(state.phase).toBe('match_complete');
+    expect(state.winner).toBe(0);
+    expect(events.find((e) => e.type === 'match_won')).toMatchObject({ team: 0 });
+    expect(applyMove(state, { type: 'PLAY', seat: 0, card: '7S' })).toMatchObject({ ok: false, error: 'bad_phase' });
+  });
+
   it('reaching the target completes the match', () => {
     const s = endgame({
       bid: 14,

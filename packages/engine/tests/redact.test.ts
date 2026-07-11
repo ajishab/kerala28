@@ -31,11 +31,11 @@ function allowedCards(s: GameState, seat: Seat): Set<string> {
 }
 
 describe('redaction invariant (security-critical)', () => {
-  it('holds at every step of 25 random full matches', { timeout: 60_000 }, () => {
+  it('holds at every step of random full matches (1000+ hands)', { timeout: 60_000 }, () => {
     let rs = seedFrom('redact-sweep');
     let handsScored = 0;
-    for (let g = 0; g < 25; g++) {
-      let s = createGame(1, `redact-${g}`).state;
+    for (let g = 0; handsScored <= 1000 && g < 2000; g++) {
+      let s = createGame(6, `redact-${g}`).state;
       let guard = 0;
       while (s.phase !== 'match_complete' && guard++ < 2000) {
         for (const seat of [0, 1, 2, 3] as Seat[]) {
@@ -52,12 +52,13 @@ describe('redaction invariant (security-critical)', () => {
         handsScored += r.events.filter((e) => e.type === 'hand_scored').length;
         s = r.state;
       }
+      // The negative-cutoff (cut) rule guarantees termination even under
+      // uniform-random play: only the bidder team's score moves each hand,
+      // and it must eventually hit +target or -target.
+      expect(s.phase).toBe('match_complete');
     }
-    // Match completion is deliberately NOT asserted: uniform-random play drifts
-    // scores negative (auctions escalate to 28 and almost always fail), so matches
-    // rarely reach target within the guard; termination is proven by the bot
-    // property tests in Task 11. Instead, assert the sweep is non-vacuous: it must
-    // cycle bidding -> trump_selection -> playing -> scoring -> redeal many times.
+    // Non-vacuity: the sweep must cycle bidding -> trump_selection -> playing
+    // -> scoring -> redeal many times across many matches.
     expect(handsScored).toBeGreaterThan(1000);
   });
 

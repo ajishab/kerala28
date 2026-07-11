@@ -187,6 +187,15 @@ function scoreHand(s: GameState, events: GameEvent[]): void {
     events.push({ type: 'match_won', team: bidderTeam });
     return;
   }
+  // Negative cutoff ("cut" rule): a team whose score falls to -target loses
+  // the match immediately. Only the bidder team's score changes each hand,
+  // so it is the only team that can cross the threshold here.
+  if (s.scores[bidderTeam] <= -s.target) {
+    s.phase = 'match_complete';
+    s.winner = (1 - bidderTeam) as Team;
+    events.push({ type: 'match_won', team: s.winner });
+    return;
+  }
   s.handNumber += 1;
   s.dealer = nextSeat(s.dealer);
   events.push(...dealNewHand(s));
