@@ -95,13 +95,14 @@ export default {
         return Response.json({ error: 'create_failed' }, { status: 500 });
       }
 
-      // Table ids come in two shapes: human-shareable 6-char private-table codes
-      // (tableCode() above) and full UUIDs assigned by the Matchmaker for ranked
-      // tables (matchmaker-do.ts tryMatch: `tableId: crypto.randomUUID()`). The
-      // route must accept both — it does not gate on the private-table code shape;
-      // the GameTable DO itself 404s ("no_such_table") for any id that was never
-      // initialized, which already covers unknown/garbage codes.
-      const tableMatch = url.pathname.match(/^\/api\/tables\/([^/]+)\/(join|fill-bots|ws)$/);
+      // Table ids come in exactly two legitimate shapes: human-shareable 6-char
+      // private-table codes ([A-Z2-9]{6}, tableCode() above) and full UUIDs
+      // assigned by the Matchmaker for ranked tables (matchmaker-do.ts tryMatch:
+      // `tableId: crypto.randomUUID()`). The bounded charset below covers both,
+      // rejecting garbage early (before any DO fetch round trip) and bounding
+      // what can ever reach idFromName; the GameTable DO itself still 404s
+      // ("no_such_table") for any well-formed id that was never initialized.
+      const tableMatch = url.pathname.match(/^\/api\/tables\/([A-Za-z0-9-]{1,64})\/(join|fill-bots|ws)$/);
       if (tableMatch) {
         const code = tableMatch[1]!;
         const action = tableMatch[2]!;
