@@ -125,7 +125,7 @@ function applyPlaying(s: GameState, move: Move, events: GameEvent[]): MoveResult
 function resolveTrick(s: GameState, events: GameEvent[]): void {
   const led = suitOf(s.trick[0]!.card);
   const trumpSuit = suitOf(s.trumpCard!);
-  const trumps = s.trick.filter((p) => p.afterReveal && suitOf(p.card) === trumpSuit);
+  const trumps = trumpSuit === led ? [] : s.trick.filter((p) => p.afterReveal && suitOf(p.card) === trumpSuit);
   const pool = trumps.length > 0 ? trumps : s.trick.filter((p) => suitOf(p.card) === led);
   const winner = pool.reduce((a, b) => (rankIndex(b.card) < rankIndex(a.card) ? b : a));
   const team = teamOf(winner.seat);

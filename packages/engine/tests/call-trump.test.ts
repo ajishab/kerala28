@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { applyMove } from '../src/engine';
+import { suitOf } from '../src/cards';
 import { mustOk, fixedState } from './helpers';
 import type { GameState } from '../src/state';
 
@@ -57,6 +58,33 @@ describe('calling trump', () => {
     const { state: s2, events } = mustOk(applyMove(s, { type: 'PLAY', seat: 0, card: 'JS' }));
     // 8H (afterReveal trump) beats JS (strongest spade)
     expect(events.find((e) => e.type === 'trick_won')).toMatchObject({ seat: 3 });
+    expect(s2.trickCounts).toEqual([0, 1]);
+  });
+
+  it('led-suit-equals-trump: JH (led suit, also trump) beats a lower heart played afterReveal', () => {
+    let s = scenario();
+    // Give seat 0 a heart to lead (swap with seat 3's spare 7C); seat 3 keeps
+    // plenty of hearts below JH (KH/QH/8H). Seat 2 stays void in hearts.
+    s.hands[0] = ['JS', '9S', 'AD', '10D', 'KC', 'QC', '8C', '10H'];
+    s.hands[3] = ['7C', 'KH', 'QH', '8H', '7D', 'AC', '10C', 'KD'];
+    s.turn = 0;
+    s.trickLeader = 0;
+    // seat 0 leads a heart while trump is still concealed.
+    s = mustOk(applyMove(s, { type: 'PLAY', seat: 0, card: '10H' })).state;
+    // bidder (seat 1) follows suit with JH, pre-reveal.
+    s = mustOk(applyMove(s, { type: 'PLAY', seat: 1, card: 'JH' })).state;
+    // seat 2 is void in hearts and calls trump, revealing that trump IS the led suit.
+    s = mustOk(applyMove(s, { type: 'CALL_TRUMP', seat: 2 })).state;
+    expect(s.trumpRevealed).toBe(true);
+    expect(suitOf('7H')).toBe(suitOf(s.trick[0]!.card)); // trump suit === led suit
+    // seat 2 has no hearts, so the forced-trump obligation doesn't restrict this play.
+    s = mustOk(applyMove(s, { type: 'PLAY', seat: 2, card: 'JC' })).state;
+    // seat 3 must follow suit (holds hearts) and plays a lower heart, afterReveal.
+    const { state: s2, events } = mustOk(applyMove(s, { type: 'PLAY', seat: 3, card: '8H' }));
+    const won = events.find((e) => e.type === 'trick_won');
+    // JH is the highest card of the suit that is both led and trump — it must win,
+    // not the lower 8H played after the reveal.
+    expect(won).toMatchObject({ seat: 1 });
     expect(s2.trickCounts).toEqual([0, 1]);
   });
 

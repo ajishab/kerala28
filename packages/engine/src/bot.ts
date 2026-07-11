@@ -22,7 +22,7 @@ function strongestSuit(hand: CardId[]): Suit {
 function provisionalWinner(view: SeatView): { seat: number; card: CardId } | null {
   if (view.trick.length === 0) return null;
   const led = suitOf(view.trick[0]!.card);
-  const trumps = view.trumpSuit
+  const trumps = view.trumpSuit && view.trumpSuit !== led
     ? view.trick.filter((p) => p.afterReveal && suitOf(p.card) === view.trumpSuit)
     : [];
   const pool = trumps.length > 0 ? trumps : view.trick.filter((p) => suitOf(p.card) === led);
@@ -33,8 +33,11 @@ function wouldWin(view: SeatView, card: CardId): boolean {
   const cur = provisionalWinner(view);
   if (!cur) return true; // leading
   const led = suitOf(view.trick[0]!.card);
-  const isTrump = view.trumpRevealed && view.trumpSuit !== null && suitOf(card) === view.trumpSuit;
-  const curIsTrump = view.trumpSuit !== null && suitOf(cur.card) === view.trumpSuit &&
+  // When the led suit is itself the trump suit, resolution is purely by led
+  // suit — mirrors resolveTrick's `trumpSuit === led ? [] : ...` guard.
+  const trumpIsLed = view.trumpSuit !== null && view.trumpSuit === led;
+  const isTrump = !trumpIsLed && view.trumpRevealed && view.trumpSuit !== null && suitOf(card) === view.trumpSuit;
+  const curIsTrump = !trumpIsLed && view.trumpSuit !== null && suitOf(cur.card) === view.trumpSuit &&
     view.trick.find((p) => p.card === cur.card)!.afterReveal;
   if (isTrump && !curIsTrump) return true;
   if (!isTrump && curIsTrump) return false;
