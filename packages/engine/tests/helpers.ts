@@ -3,6 +3,11 @@ import { applyMove } from '../src/engine';
 import type { GameEvent, GameState, MoveResult } from '../src/state';
 import type { CardId } from '../src/types';
 
+export function fixedState(partial: Partial<GameState>): GameState {
+  const base = toPlaying('fix-base');
+  return { ...structuredClone(base), ...structuredClone(partial) } as GameState;
+}
+
 export function mustOk(r: MoveResult): { state: GameState; events: GameEvent[] } {
   if (!r.ok) throw new Error(`expected ok, got: ${r.error}`);
   return { state: r.state, events: r.events };

@@ -1,6 +1,6 @@
-import { handPoints } from './cards';
+import { handPoints, rankIndex, suitOf } from './cards';
 import { dealNewHand } from './deal';
-import { nextSeat } from './types';
+import { nextSeat, teamOf } from './types';
 import type { GameEvent, GameState, Move, MoveResult } from './state';
 
 const err = (error: string): MoveResult => ({ ok: false, error });
@@ -17,6 +17,8 @@ export function applyMove(state: GameState, move: Move): MoveResult {
       return applyBidding(s, move, events);
     case 'trump_selection':
       return applyTrumpSelection(s, move, events);
+    case 'playing':
+      return applyPlaying(s, move, events);
     default:
       return err('bad_phase');
   }
@@ -78,3 +80,71 @@ function applyTrumpSelection(s: GameState, move: Move, events: GameEvent[]): Mov
   s.turn = s.trickLeader;
   return { ok: true, state: s, events };
 }
+
+function applyPlaying(s: GameState, move: Move, events: GameEvent[]): MoveResult {
+  if (move.type === 'CALL_TRUMP') return applyCallTrump(s, move, events); // Task 8
+  if (move.type !== 'PLAY') return err('bad_phase');
+
+  const hand = s.hands[move.seat];
+  const idx = hand.indexOf(move.card);
+  if (idx === -1) return err('card_not_in_hand');
+
+  const bidder = s.highBid!.seat;
+  const trumpSuit = suitOf(s.trumpCard!);
+
+  if (s.trick.length === 0) {
+    const onlyTrumpLeft = hand.every((c) => suitOf(c) === trumpSuit);
+    if (!s.trumpRevealed && move.seat === bidder && suitOf(move.card) === trumpSuit && !onlyTrumpLeft) {
+      return err('bidder_cannot_lead_trump');
+    }
+  } else {
+    const led = suitOf(s.trick[0]!.card);
+    const hasLed = hand.some((c) => suitOf(c) === led);
+    if (hasLed && suitOf(move.card) !== led) return err('must_follow_suit');
+    if (!hasLed && s.mustPlayTrump === move.seat) {
+      const hasTrump = hand.some((c) => suitOf(c) === trumpSuit);
+      if (hasTrump && suitOf(move.card) !== trumpSuit) return err('must_play_trump_after_call');
+    }
+  }
+
+  if (s.mustPlayTrump === move.seat) s.mustPlayTrump = null;
+  hand.splice(idx, 1);
+  s.trick.push({ seat: move.seat, card: move.card, afterReveal: s.trumpRevealed });
+  events.push({ type: 'played', seat: move.seat, card: move.card });
+
+  if (s.trick.length === 4) {
+    resolveTrick(s, events);
+  } else {
+    s.turn = nextSeat(s.turn);
+    maybeAutoReveal(s, events); // no-op until Task 8
+  }
+  return { ok: true, state: s, events };
+}
+
+function resolveTrick(s: GameState, events: GameEvent[]): void {
+  const led = suitOf(s.trick[0]!.card);
+  const trumpSuit = suitOf(s.trumpCard!);
+  const trumps = s.trick.filter((p) => p.afterReveal && suitOf(p.card) === trumpSuit);
+  const pool = trumps.length > 0 ? trumps : s.trick.filter((p) => suitOf(p.card) === led);
+  const winner = pool.reduce((a, b) => (rankIndex(b.card) < rankIndex(a.card) ? b : a));
+  const team = teamOf(winner.seat);
+  const cards = s.trick.map((p) => p.card);
+  s.captured[team].push(...cards);
+  s.trickCounts[team] += 1;
+  events.push({ type: 'trick_won', seat: winner.seat, points: handPoints(cards) });
+  s.trick = [];
+  if (s.hands.every((h) => h.length === 0)) {
+    scoreHand(s, events); // Task 9; until then, stub below
+  } else {
+    s.trickLeader = winner.seat;
+    s.turn = winner.seat;
+    maybeAutoReveal(s, events);
+  }
+}
+
+/** Task 8 replaces these stubs. */
+function applyCallTrump(_s: GameState, _move: Move, _events: GameEvent[]): MoveResult {
+  return err('bad_phase');
+}
+function maybeAutoReveal(_s: GameState, _events: GameEvent[]): void {}
+function scoreHand(_s: GameState, _events: GameEvent[]): void {} // Task 9
