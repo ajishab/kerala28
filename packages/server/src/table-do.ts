@@ -9,6 +9,7 @@ import {
 import type { GameEvent, GameState, Move, Seat } from '@kerala28/engine';
 import { DurableObject } from 'cloudflare:workers';
 import { parseClientMsg, PROTOCOL_VERSION, type SeatInfo, type ServerMsg } from './protocol';
+import { dbConfig, finishGame, insertGame, insertGameEvents, recordResult, type DbConfig } from './db';
 import type { Env } from './env';
 
 export interface TableConfig {
@@ -16,6 +17,7 @@ export interface TableConfig {
   format: 1 | 3 | 6;
   rated: boolean;
   timings: { turnMs: number; reconnectMs: number };
+  gameId?: string;
 }
 
 /** Server-side seat record. playerId never leaves the DO (publicSeats strips it). */
@@ -25,6 +27,7 @@ interface StoredSeat {
   connected: boolean;
   isBot: boolean;
   botControlled: boolean;
+  anon: boolean;
 }
 
 interface Timers {
@@ -49,16 +52,18 @@ export class GameTable extends DurableObject<Env> {
   private state: GameState | null = null;
   private seq = 0;
   private timers: Timers = { reconnect: {} };
+  private flushedSeq = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
-      const stored = await ctx.storage.get(['config', 'seats', 'state', 'seq', 'timers']);
+      const stored = await ctx.storage.get(['config', 'seats', 'state', 'seq', 'timers', 'flushedSeq']);
       this.config = (stored.get('config') as TableConfig | undefined) ?? null;
       this.seats = (stored.get('seats') as (StoredSeat | null)[] | undefined) ?? [null, null, null, null];
       this.state = (stored.get('state') as GameState | undefined) ?? null;
       this.seq = (stored.get('seq') as number | undefined) ?? 0;
       this.timers = (stored.get('timers') as Timers | undefined) ?? { reconnect: {} };
+      this.flushedSeq = (stored.get('flushedSeq') as number | undefined) ?? 0;
     });
   }
 
@@ -80,7 +85,7 @@ export class GameTable extends DurableObject<Env> {
       format?: unknown;
       rated?: unknown;
       timings?: { turnMs?: unknown; reconnectMs?: unknown };
-      players?: { playerId?: unknown; handle?: unknown }[];
+      players?: { playerId?: unknown; handle?: unknown; isAnonymous?: unknown }[];
     };
     try {
       body = (await req.json()) as typeof body;
@@ -90,7 +95,14 @@ export class GameTable extends DurableObject<Env> {
     if (typeof body.tableId !== 'string' || ![1, 3, 6].includes(body.format as number)) {
       return Response.json({ error: 'bad_body' }, { status: 400 });
     }
-    if (body.players && (body.players.length !== 4 || body.players.some((p) => typeof p.playerId !== 'string' || typeof p.handle !== 'string'))) {
+    if (
+      body.players &&
+      (body.players.length !== 4 ||
+        body.players.some(
+          (p) => typeof p.playerId !== 'string' || typeof p.handle !== 'string' ||
+            (p.isAnonymous !== undefined && typeof p.isAnonymous !== 'boolean'),
+        ))
+    ) {
       return Response.json({ error: 'bad_players' }, { status: 400 });
     }
     if (body.players && new Set(body.players.map((p) => p.playerId)).size !== body.players.length) {
@@ -112,6 +124,7 @@ export class GameTable extends DurableObject<Env> {
         connected: false,
         isBot: false,
         botControlled: false,
+        anon: p.isAnonymous !== false,
       }));
     }
     await this.persistSeats();
@@ -128,7 +141,8 @@ export class GameTable extends DurableObject<Env> {
     if (existing !== -1) return Response.json({ seat: existing, tableId: this.config.tableId });
     const free = this.seats.findIndex((s) => s === null);
     if (free === -1) return Response.json({ error: 'table_full' }, { status: 409 });
-    this.seats[free] = { playerId, handle, connected: false, isBot: false, botControlled: false };
+    const anon = req.headers.get('x-is-anonymous') !== '0';
+    this.seats[free] = { playerId, handle, connected: false, isBot: false, botControlled: false, anon };
     await this.persistSeats();
     this.broadcastSeats();
     if (this.seats.every((s) => s !== null) && !this.state) await this.startGame();
@@ -144,7 +158,7 @@ export class GameTable extends DurableObject<Env> {
     let filled = 0;
     for (const i of SEATS) {
       if (this.seats[i] === null) {
-        this.seats[i] = { playerId: null, handle: BOT_NAMES[i] ?? `Bot ${i}`, connected: true, isBot: true, botControlled: false };
+        this.seats[i] = { playerId: null, handle: BOT_NAMES[i] ?? `Bot ${i}`, connected: true, isBot: true, botControlled: false, anon: false };
         filled += 1;
       }
     }
@@ -178,10 +192,27 @@ export class GameTable extends DurableObject<Env> {
 
   private async startGame(): Promise<void> {
     if (!this.config) throw new Error('startGame before init');
+    this.config.gameId = crypto.randomUUID();
     const { state, events } = createGame(this.config.format, crypto.randomUUID());
     this.state = state;
     await this.persist(events);
     this.broadcast(events);
+    const cfg = dbConfig(this.env);
+    if (cfg) {
+      const g = {
+        id: this.config.gameId,
+        tableId: this.config.tableId,
+        format: this.config.format,
+        rated: this.config.rated,
+        seats: this.seats.map((s, i) => ({
+          seat: i,
+          playerId: s?.isBot ? null : (s?.playerId ?? null),
+          handle: s?.handle ?? 'open',
+          isBot: s?.isBot ?? false,
+        })),
+      };
+      this.ctx.waitUntil(insertGame(cfg, g).catch((err) => console.error('insertGame failed', err)));
+    }
     await this.runBots();
     await this.armTurnTimer();
   }
@@ -313,7 +344,59 @@ export class GameTable extends DurableObject<Env> {
     this.state = r.state;
     await this.persist(r.events);
     this.broadcast(r.events);
+    this.maybePersistBoundary(r.events);
     return null;
+  }
+
+  /** Fire-and-forget Postgres writes at hand boundaries. Gameplay never awaits these. */
+  private maybePersistBoundary(events: GameEvent[]): void {
+    const cfg = dbConfig(this.env);
+    const gameId = this.config?.gameId;
+    if (!cfg || !gameId) return;
+    if (!events.some((e) => e.type === 'hand_scored' || e.type === 'match_won')) return;
+    this.ctx.waitUntil(this.flushEvents(cfg, gameId).catch((err) => console.error('event flush failed', err)));
+    const won = events.find((e) => e.type === 'match_won');
+    if (won) {
+      this.ctx.waitUntil(this.finalizeMatch(cfg, gameId, won.team).catch((err) => console.error('finalize failed', err)));
+    }
+  }
+
+  /** Flush every not-yet-flushed ev:<seq> batch. flushedSeq only advances on
+   *  success, so a failed flush is retried at the next boundary for free. */
+  private async flushEvents(cfg: DbConfig, gameId: string): Promise<void> {
+    const from = this.flushedSeq;
+    const stored = await this.ctx.storage.list<unknown>({ prefix: 'ev:' });
+    const rows: { seq: number; events: unknown }[] = [];
+    for (const [key, events] of stored) {
+      const seq = Number(key.slice(3));
+      if (seq > from) rows.push({ seq, events });
+    }
+    if (rows.length === 0) return;
+    rows.sort((a, b) => a.seq - b.seq);
+    await insertGameEvents(cfg, gameId, rows);
+    this.flushedSeq = rows[rows.length - 1]!.seq;
+    await this.ctx.storage.put('flushedSeq', this.flushedSeq);
+  }
+
+  private async finalizeMatch(cfg: DbConfig, gameId: string, winnerTeam: 0 | 1): Promise<void> {
+    if (!this.config) return;
+    await finishGame(cfg, gameId, winnerTeam);
+    const context = this.config.rated ? 'ranked' : this.seats.some((s) => s?.isBot) ? 'bot' : 'private';
+    const results: Promise<void>[] = [];
+    for (const i of SEATS) {
+      const s = this.seats[i];
+      if (!s || s.isBot || s.playerId === null) continue;
+      results.push(
+        recordResult(cfg, {
+          userId: s.playerId,
+          handle: s.handle,
+          isAnonymous: s.anon,
+          context,
+          won: i % 2 === winnerTeam,
+        }),
+      );
+    }
+    await Promise.all(results);
   }
 
   // ---- websockets -----------------------------------------------------

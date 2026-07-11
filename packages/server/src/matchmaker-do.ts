@@ -9,6 +9,7 @@ interface QueueAttachment {
   format: 3 | 6;
   rating: number;
   since: number;
+  isAnonymous: boolean;
 }
 
 const SCAN_MS = 2000;
@@ -39,6 +40,7 @@ export class Matchmaker extends DurableObject<Env> {
     const format = Number(url.searchParams.get('format'));
     if (format !== 3 && format !== 6) return Response.json({ error: 'bad_format' }, { status: 400 });
     const rating = Number(url.searchParams.get('rating')) || 1500;
+    const isAnonymous = req.headers.get('x-is-anonymous') !== '0';
 
     for (const old of this.ctx.getWebSockets()) {
       if ((old.deserializeAttachment() as QueueAttachment).playerId === playerId) old.close(4001, 'requeued');
@@ -47,7 +49,7 @@ export class Matchmaker extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
-    server.serializeAttachment({ playerId, handle, format, rating, since: Date.now() } satisfies QueueAttachment);
+    server.serializeAttachment({ playerId, handle, format, rating, since: Date.now(), isAnonymous } satisfies QueueAttachment);
     this.ctx.acceptWebSocket(server);
     await this.tryMatch(format);
     await this.armScan();
@@ -110,14 +112,14 @@ export class Matchmaker extends DurableObject<Env> {
       const players = [anchor, ...partners];
       const seats = shuffledSeats(); // random partners: seat i of the table goes to players[idx]
       const tableId = crypto.randomUUID();
-      const ordered: { playerId: string; handle: string }[] = [
-        { playerId: '', handle: '' },
-        { playerId: '', handle: '' },
-        { playerId: '', handle: '' },
-        { playerId: '', handle: '' },
+      const ordered: { playerId: string; handle: string; isAnonymous: boolean }[] = [
+        { playerId: '', handle: '', isAnonymous: true },
+        { playerId: '', handle: '', isAnonymous: true },
+        { playerId: '', handle: '', isAnonymous: true },
+        { playerId: '', handle: '', isAnonymous: true },
       ];
       players.forEach((p, idx) => {
-        ordered[seats[idx]!] = { playerId: p.a.playerId, handle: p.a.handle };
+        ordered[seats[idx]!] = { playerId: p.a.playerId, handle: p.a.handle, isAnonymous: p.a.isAnonymous };
       });
       const stub = this.env.GAME_TABLE.get(this.env.GAME_TABLE.idFromName(tableId));
       const res = await stub.fetch('https://do/init', {
