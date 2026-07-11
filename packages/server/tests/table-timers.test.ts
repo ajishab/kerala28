@@ -75,6 +75,31 @@ describe('GameTable timers', () => {
     others.forEach((c) => c.close());
   });
 
+  it('does not extend an armed turn deadline when an unrelated reconnect alarm fires', async () => {
+    const stub = await tableWithTimings('t-noext', { turnMs: 60_000, reconnectMs: 100 });
+    const clients = await Promise.all(['p1', 'p2', 'p3', 'p4'].map((p) => WsClient.doSocket(stub, p)));
+    const welcomes = await Promise.all(clients.map((c) => c.nextOfType('state')));
+    const turn = welcomes[0]!.view.turn;
+    type Timers = { turn?: { deadline: number; seat: number; seq: number } };
+    const before = await runInDurableObject(stub, (_i, s) => s.storage.get<Timers>('timers'));
+    expect(before?.turn?.seat).toBe(turn);
+    // a NON-turn seat disconnects; its reconnect alarm fires long before the turn deadline
+    const other = (turn + 1) % 4;
+    clients[other]!.close();
+    await vi.waitFor(
+      async () => {
+        const seats = await runInDurableObject(stub, (_i, s) => s.storage.get<{ botControlled: boolean }[]>('seats'));
+        expect(seats?.[other]?.botControlled).toBe(true);
+      },
+      { timeout: 5000, interval: 50 },
+    );
+    // the alarm's trailing re-arm must keep the turn holder's original deadline
+    const after = await runInDurableObject(stub, (_i, s) => s.storage.get<Timers>('timers'));
+    expect(after?.turn?.seat).toBe(turn);
+    expect(after?.turn?.deadline).toBe(before!.turn!.deadline);
+    clients.filter((_, i) => i !== other).forEach((c) => c.close());
+  });
+
   it('no reconnect takeover before the game starts or after it ends', async () => {
     const stub = stubFor('t-lobby');
     await stub.fetch('https://do/init', { method: 'POST', body: JSON.stringify({ tableId: 't-lobby', format: 1, rated: false, timings: { reconnectMs: 50 } }) });

@@ -202,7 +202,12 @@ export class GameTable extends DurableObject<Env> {
     }
     const seat = this.state.turn;
     if (this.isBotSeat(seat)) this.timers.turn = undefined; // bots move via runBots, not timers
-    else this.timers.turn = { deadline: Date.now() + this.config.timings.turnMs, seat, seq: this.seq };
+    else if (!(this.timers.turn && this.timers.turn.seat === seat && this.timers.turn.seq === this.seq)) {
+      // Arm fresh only when the turn actually changed (seat or seq). Re-arming after an
+      // unrelated alarm (e.g. another seat's reconnect deadline) must NOT extend an
+      // already-armed unchanged turn, or repeated disconnects could stall the timeout forever.
+      this.timers.turn = { deadline: Date.now() + this.config.timings.turnMs, seat, seq: this.seq };
+    }
     await this.scheduleAlarm();
   }
 
