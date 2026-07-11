@@ -1,21 +1,128 @@
 import { ENGINE_VERSION } from '@kerala28/engine';
-import { guestHandle, mintToken } from './auth';
+import { guestHandle, mintToken, verifyToken, type Identity } from './auth';
+import { rateLimit } from './ratelimit';
 import type { Env } from './env';
 
 export { GameTable } from './table-do';
 export { Matchmaker } from './matchmaker-do';
 
+const TABLE_CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+function tableCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  let code = '';
+  for (const b of bytes) code += TABLE_CODE_CHARS[b % TABLE_CODE_CHARS.length];
+  return code;
+}
+
+async function identify(req: Request, env: Env): Promise<Identity | null> {
+  const bearer = req.headers.get('authorization');
+  const token = bearer?.startsWith('Bearer ') ? bearer.slice(7) : new URL(req.url).searchParams.get('token');
+  if (!token) return null;
+  return verifyToken(token, env.DEV_AUTH_SECRET);
+}
+
+/** Forward a WebSocket upgrade to a DO with trusted identity headers
+ *  (client-supplied values always overwritten). Only used for GET/upgrade
+ *  requests — POSTs whose body the worker may have consumed use
+ *  identityHeaders() with a fresh request instead. */
+function forwardUpgrade(req: Request, url: string, id: Identity): Request {
+  const fwd = new Request(url, req);
+  fwd.headers.set('x-player-id', id.playerId);
+  fwd.headers.set('x-handle', id.handle);
+  return fwd;
+}
+
+/** Fresh trusted headers for POST forwards (drops every client header,
+ *  so spoofed x-player-id/x-handle can never reach a DO). */
+function identityHeaders(id: Identity): Headers {
+  const h = new Headers();
+  h.set('x-player-id', id.playerId);
+  h.set('x-handle', id.handle);
+  return h;
+}
+
+function tableStub(env: Env, code: string) {
+  return env.GAME_TABLE.get(env.GAME_TABLE.idFromName(code));
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    const ip = req.headers.get('cf-connecting-ip') ?? 'local';
+
     if (req.method === 'GET' && url.pathname === '/health') {
       return Response.json({ ok: true, engine: ENGINE_VERSION });
     }
+
     if (req.method === 'POST' && url.pathname === '/api/guest') {
-      const identity = { playerId: crypto.randomUUID(), handle: guestHandle(), iat: Date.now() };
+      if (!rateLimit(`guest:${ip}`, 20, 60_000)) return Response.json({ error: 'rate_limited' }, { status: 429 });
+      const identity: Identity = { playerId: crypto.randomUUID(), handle: guestHandle(), iat: Date.now() };
       const token = await mintToken(identity, env.DEV_AUTH_SECRET);
       return Response.json({ token, playerId: identity.playerId, handle: identity.handle });
     }
+
+    if (url.pathname.startsWith('/api/tables') || url.pathname.startsWith('/api/queue')) {
+      const id = await identify(req, env);
+      if (!id) return Response.json({ error: 'unauthenticated' }, { status: 401 });
+
+      if (req.method === 'POST' && url.pathname === '/api/tables') {
+        if (!rateLimit(`table:${id.playerId}`, 10, 60_000)) {
+          return Response.json({ error: 'rate_limited' }, { status: 429 });
+        }
+        let format: unknown;
+        try {
+          format = (await req.json<{ format?: unknown }>()).format;
+        } catch {
+          return Response.json({ error: 'bad_body' }, { status: 400 });
+        }
+        if (format !== 1 && format !== 3 && format !== 6) {
+          return Response.json({ error: 'bad_format' }, { status: 400 });
+        }
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const code = tableCode();
+          const stub = tableStub(env, code);
+          const created = await stub.fetch('https://do/init', {
+            method: 'POST',
+            body: JSON.stringify({ tableId: code, format, rated: false }),
+          });
+          if (created.status === 409) continue; // code collision; retry
+          if (!created.ok) return Response.json({ error: 'create_failed' }, { status: 500 });
+          const joined = await stub.fetch('https://do/join', { method: 'POST', headers: identityHeaders(id) });
+          const body = await joined.json<{ seat: number }>();
+          return Response.json({ tableId: code, seat: body.seat });
+        }
+        return Response.json({ error: 'create_failed' }, { status: 500 });
+      }
+
+      // Table ids come in two shapes: human-shareable 6-char private-table codes
+      // (tableCode() above) and full UUIDs assigned by the Matchmaker for ranked
+      // tables (matchmaker-do.ts tryMatch: `tableId: crypto.randomUUID()`). The
+      // route must accept both — it does not gate on the private-table code shape;
+      // the GameTable DO itself 404s ("no_such_table") for any id that was never
+      // initialized, which already covers unknown/garbage codes.
+      const tableMatch = url.pathname.match(/^\/api\/tables\/([^/]+)\/(join|fill-bots|ws)$/);
+      if (tableMatch) {
+        const code = tableMatch[1]!;
+        const action = tableMatch[2]!;
+        const stub = tableStub(env, code);
+        if (action === 'ws') {
+          if (req.method !== 'GET') return Response.json({ error: 'method' }, { status: 405 });
+          return stub.fetch(forwardUpgrade(req, 'https://do/ws', id));
+        }
+        if (req.method !== 'POST') return Response.json({ error: 'method' }, { status: 405 });
+        return stub.fetch(`https://do/${action}`, { method: 'POST', headers: identityHeaders(id) });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/queue/ws') {
+        const format = url.searchParams.get('format');
+        if (format !== '3' && format !== '6') return Response.json({ error: 'bad_format' }, { status: 400 });
+        const mm = env.MATCHMAKER.get(env.MATCHMAKER.idFromName('global'));
+        // rating hardcoded until Plan 3 wires Glicko-2
+        return mm.fetch(forwardUpgrade(req, `https://do/queue?format=${format}&rating=1500`, id));
+      }
+    }
+
     return Response.json({ error: 'not_found' }, { status: 404 });
   },
 } satisfies ExportedHandler<Env>;
