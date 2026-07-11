@@ -149,6 +149,7 @@ export class GameTable extends DurableObject<Env> {
     this.broadcastSeats();
     if (!this.state) await this.startGame();
     else await this.runBots();
+    await this.armTurnTimer();
     return Response.json({ ok: true, filled });
   }
 
@@ -179,6 +180,60 @@ export class GameTable extends DurableObject<Env> {
     await this.persist(events);
     this.broadcast(events);
     await this.runBots();
+    await this.armTurnTimer();
+  }
+
+  // ---- timers ---------------------------------------------------------
+
+  private async scheduleAlarm(): Promise<void> {
+    await this.ctx.storage.put('timers', this.timers);
+    const deadlines: number[] = [];
+    if (this.timers.turn) deadlines.push(this.timers.turn.deadline);
+    for (const d of Object.values(this.timers.reconnect)) if (typeof d === 'number') deadlines.push(d);
+    if (deadlines.length === 0) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(Math.min(...deadlines));
+  }
+
+  private async armTurnTimer(): Promise<void> {
+    if (!this.config || !this.state || this.state.winner !== null) {
+      this.timers.turn = undefined;
+      await this.scheduleAlarm();
+      return;
+    }
+    const seat = this.state.turn;
+    if (this.isBotSeat(seat)) this.timers.turn = undefined; // bots move via runBots, not timers
+    else this.timers.turn = { deadline: Date.now() + this.config.timings.turnMs, seat, seq: this.seq };
+    await this.scheduleAlarm();
+  }
+
+  override async alarm(): Promise<void> {
+    const now = Date.now();
+    const turn = this.timers.turn;
+    if (turn && turn.deadline <= now) {
+      this.timers.turn = undefined;
+      if (this.state && this.state.winner === null && this.state.turn === turn.seat && this.seq === turn.seq) {
+        // stalled human: the bot plays exactly one move on their behalf
+        const legal = legalMoves(this.state, turn.seat);
+        const move = chooseBotMove(viewFor(this.state, turn.seat), legal);
+        const error = await this.applyAndBroadcast(move);
+        if (error) throw new Error(`timeout auto-play illegal: ${error}`);
+        await this.runBots();
+      }
+    }
+    for (const [key, deadline] of Object.entries(this.timers.reconnect)) {
+      if (typeof deadline === 'number' && deadline <= now) {
+        const seat = Number(key) as Seat;
+        delete this.timers.reconnect[seat];
+        const s = this.seats[seat];
+        if (s && !s.connected && !s.isBot && this.state && this.state.winner === null) {
+          s.botControlled = true;
+          await this.persistSeats();
+          this.broadcastSeats();
+          await this.runBots();
+        }
+      }
+    }
+    await this.armTurnTimer(); // also persists timers + schedules next earliest deadline
   }
 
   // ---- persistence --------------------------------------------------------
@@ -273,6 +328,7 @@ export class GameTable extends DurableObject<Env> {
     }
     delete this.timers.reconnect[seat as Seat];
     void this.persistSeats();
+    void this.scheduleAlarm();
     // Notify already-registered peers before this socket joins the registry, so the
     // connecting client doesn't receive a stale self-referential presence broadcast
     // (its own connectedness is already reflected in the welcome message below).
@@ -311,6 +367,7 @@ export class GameTable extends DurableObject<Env> {
         return;
       }
       await this.runBots();
+      await this.armTurnTimer();
       return;
     }
   }
@@ -322,6 +379,10 @@ export class GameTable extends DurableObject<Env> {
     const s = this.seats[seat];
     if (!s) return;
     s.connected = false;
+    if (this.config && this.state && this.state.winner === null && !s.isBot) {
+      this.timers.reconnect[seat] = Date.now() + this.config.timings.reconnectMs;
+      await this.scheduleAlarm();
+    }
     await this.persistSeats();
     this.broadcastSeats();
   }
