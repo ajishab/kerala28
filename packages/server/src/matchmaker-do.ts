@@ -72,22 +72,32 @@ export class Matchmaker extends DurableObject<Env> {
   }
 
   private queue(format: 3 | 6): { ws: WebSocket; a: QueueAttachment }[] {
+    // ctx.getWebSockets() does NOT drop a socket the instant close() is called — the close
+    // handshake completes asynchronously, and stale sockets were observed (empirically, under
+    // vitest-pool-workers/workerd) lingering in the set 100ms+ after close(). Per spec close()
+    // sets readyState to CLOSING synchronously (verified empirically: OPEN=1 before close(),
+    // CLOSING=2 immediately after), so filtering on READY_STATE_OPEN excludes stale sockets
+    // on every path: within a single tryMatch loop, across later tryMatch calls, and the
+    // requeue path in fetch() that closes a player's previous socket before accepting the new
+    // one. Without this filter the matcher could seat the same players at duplicate tables or
+    // the same playerId twice at one rated table.
     return this.ctx
       .getWebSockets()
+      .filter((ws) => ws.readyState === WebSocket.READY_STATE_OPEN)
       .map((ws) => ({ ws, a: ws.deserializeAttachment() as QueueAttachment }))
       .filter((e) => e.a.format === format)
       .sort((x, y) => x.a.since - y.a.since);
   }
 
   private async tryMatch(format: 3 | 6): Promise<void> {
-    // Sockets we've just matched and closed within this call. ctx.getWebSockets() does not
-    // synchronously drop a socket the instant close() is called (the close handshake
-    // completes asynchronously), so without this exclusion set the loop below would
-    // rediscover the same already-matched players on its next iteration and create
-    // duplicate tables for them before their sockets actually leave the hibernation set.
-    const alreadyMatched = new Set<WebSocket>();
     for (;;) {
-      const q = this.queue(format).filter((e) => !alreadyMatched.has(e.ws));
+      // Defense-in-depth against seating one playerId twice at a rated table: even if a
+      // stale socket somehow survived the readyState filter above, never consider two queue
+      // entries with the same playerId. Keep the newest socket per player — a requeue
+      // supersedes the previous entry (and resets that player's wait anchor).
+      const byPlayer = new Map<string, { ws: WebSocket; a: QueueAttachment }>();
+      for (const e of this.queue(format)) byPlayer.set(e.a.playerId, e); // since-ascending: later entry wins
+      const q = [...byPlayer.values()].sort((x, y) => x.a.since - y.a.since);
       if (q.length < 4) return;
       const anchor = q[0]!;
       const window = this.windowFor(Date.now() - anchor.a.since);
@@ -116,7 +126,6 @@ export class Matchmaker extends DurableObject<Env> {
       });
       if (!res.ok) return; // extraordinarily unlikely (fresh uuid); players stay queued, next scan retries
       players.forEach((p, idx) => {
-        alreadyMatched.add(p.ws);
         const msg: ServerMsg = { type: 'matched', v: PROTOCOL_VERSION, tableId, seat: seats[idx]! };
         try {
           p.ws.send(JSON.stringify(msg));

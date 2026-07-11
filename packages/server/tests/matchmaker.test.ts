@@ -101,6 +101,38 @@ describe('Matchmaker', () => {
     expect(new Set(results.map((r) => r.tableId)).size).toBe(1);
   }, 10_000);
 
+  it('requeueing a player never seats them twice at one table', async () => {
+    // p1 + two others: 3 in queue, no match possible yet.
+    const first = await trackedQueueSocket('r1', 3, 1500);
+    const others = await Promise.all(['r2', 'r3'].map((p) => trackedQueueSocket(p, 3, 1500)));
+    // p1 requeues with a different rating: old socket must be evicted (4001), and the
+    // stale socket — still present in getWebSockets() until its close handshake lands —
+    // must never be matched alongside the new one.
+    const evictedPromise = new Promise<{ code: number; reason: string }>((resolve) => {
+      first.ws.addEventListener('close', (e) => resolve({ code: e.code, reason: e.reason }));
+    });
+    const requeued = await trackedQueueSocket('r1', 3, 1510);
+    const evicted = await evictedPromise;
+    expect(evicted.code).toBe(4001);
+    expect(evicted.reason).toBe('requeued');
+    // A 4th distinct player completes exactly one foursome.
+    const fourth = await trackedQueueSocket('r4', 3, 1500);
+    const results = await Promise.all([requeued, ...others, fourth].map((e) => e.matched));
+    expect(new Set(results.map((r) => r.tableId)).size).toBe(1);
+    expect(new Set(results.map((r) => r.seat)).size).toBe(4);
+    // The created table's roster must hold 4 distinct playerIds, with r1 exactly once.
+    const tableId = results[0]!.tableId;
+    const stub = env.GAME_TABLE.get(env.GAME_TABLE.idFromName(tableId));
+    const seats = await runInDurableObject(stub, (_i, s) =>
+      s.storage.get<({ playerId: string | null } | null)[]>('seats'),
+    );
+    const ids = (seats ?? []).map((seat) => seat?.playerId);
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4);
+    expect(ids.filter((id) => id === 'r1')).toHaveLength(1);
+    expect(new Set(ids)).toEqual(new Set(['r1', 'r2', 'r3', 'r4']));
+  });
+
   it('leaving the queue (socket close) prevents matching', async () => {
     const stayers = await Promise.all(['l1', 'l2', 'l3'].map((p) => trackedQueueSocket(p, 3, 1500)));
     const leaver = await trackedQueueSocket('l4', 3, 1500);
