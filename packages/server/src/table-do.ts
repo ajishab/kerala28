@@ -41,6 +41,7 @@ interface Attachment {
 const SEATS: readonly Seat[] = [0, 1, 2, 3];
 const DEFAULT_TURN_MS = 45_000;
 const DEFAULT_RECONNECT_MS = 60_000;
+const BOT_NAMES: readonly string[] = ['Appu', 'Bindu', 'Chandu', 'Devu'];
 
 export class GameTable extends DurableObject<Env> {
   private config: TableConfig | null = null;
@@ -65,6 +66,7 @@ export class GameTable extends DurableObject<Env> {
     const url = new URL(req.url);
     if (req.method === 'POST' && url.pathname === '/init') return this.handleInit(req);
     if (req.method === 'POST' && url.pathname === '/join') return this.handleJoin(req);
+    if (req.method === 'POST' && url.pathname === '/fill-bots') return this.handleFillBots(req);
     if (req.method === 'GET' && url.pathname === '/ws') return this.handleWs(req);
     return Response.json({ error: 'not_found' }, { status: 404 });
   }
@@ -130,6 +132,44 @@ export class GameTable extends DurableObject<Env> {
     return Response.json({ seat: free, tableId: this.config.tableId });
   }
 
+  private async handleFillBots(req: Request): Promise<Response> {
+    if (!this.config) return Response.json({ error: 'no_such_table' }, { status: 404 });
+    const playerId = req.headers.get('x-player-id');
+    if (!playerId || !this.seats.some((s) => s !== null && s.playerId === playerId)) {
+      return Response.json({ error: 'not_seated' }, { status: 403 });
+    }
+    let filled = 0;
+    for (const i of SEATS) {
+      if (this.seats[i] === null) {
+        this.seats[i] = { playerId: null, handle: BOT_NAMES[i] ?? `Bot ${i}`, connected: true, isBot: true, botControlled: false };
+        filled += 1;
+      }
+    }
+    await this.persistSeats();
+    this.broadcastSeats();
+    if (!this.state) await this.startGame();
+    else await this.runBots();
+    return Response.json({ ok: true, filled });
+  }
+
+  private isBotSeat(seat: Seat): boolean {
+    const s = this.seats[seat];
+    return s !== null && s !== undefined && (s.isBot || s.botControlled);
+  }
+
+  /** Let bot-driven seats move until it's a human's turn or the match ends. */
+  private async runBots(): Promise<void> {
+    let guard = 0;
+    while (this.state && this.state.winner === null && this.isBotSeat(this.state.turn)) {
+      if (++guard > 10_000) throw new Error('runBots guard exceeded');
+      const seat = this.state.turn;
+      const legal = legalMoves(this.state, seat);
+      const move = chooseBotMove(viewFor(this.state, seat), legal);
+      const error = await this.applyAndBroadcast(move);
+      if (error) throw new Error(`bot produced illegal move: ${error}`);
+    }
+  }
+
   // ---- game lifecycle -----------------------------------------------------
 
   private async startGame(): Promise<void> {
@@ -138,6 +178,7 @@ export class GameTable extends DurableObject<Env> {
     this.state = state;
     await this.persist(events);
     this.broadcast(events);
+    await this.runBots();
   }
 
   // ---- persistence --------------------------------------------------------
@@ -265,7 +306,11 @@ export class GameTable extends DurableObject<Env> {
     if (msg.type === 'move') {
       const move = { ...msg.move, seat } as Move; // server-authoritative seat
       const error = await this.applyAndBroadcast(move);
-      if (error) this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: error });
+      if (error) {
+        this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: error });
+        return;
+      }
+      await this.runBots();
       return;
     }
   }
