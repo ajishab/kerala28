@@ -1,0 +1,14 @@
+{
+  "name": "kerala28-server",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-06-01",
+  "durable_objects": {
+    "bindings": [
+      { "name": "GAME_TABLE", "class_name": "GameTable" },
+      { "name": "MATCHMAKER", "class_name": "Matchmaker" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["GameTable", "Matchmaker"] }
+  ]
+}
