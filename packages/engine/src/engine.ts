@@ -15,6 +15,8 @@ export function applyMove(state: GameState, move: Move): MoveResult {
   switch (s.phase) {
     case 'bidding':
       return applyBidding(s, move, events);
+    case 'trump_selection':
+      return applyTrumpSelection(s, move, events);
     default:
       return err('bad_phase');
   }
@@ -56,4 +58,23 @@ function applyBidding(s: GameState, move: Move, events: GameEvent[]): MoveResult
   }
 
   return err('bad_phase');
+}
+
+function applyTrumpSelection(s: GameState, move: Move, events: GameEvent[]): MoveResult {
+  if (move.type !== 'SET_TRUMP') return err('bad_phase');
+  const idx = s.hands[move.seat].indexOf(move.card);
+  if (idx === -1) return err('card_not_in_hand');
+  s.hands[move.seat].splice(idx, 1);
+  s.trumpCard = move.card;
+  events.push({ type: 'trump_set', seat: move.seat });
+  for (const seat of [0, 1, 2, 3] as const) {
+    const extra = s.stock.slice(seat * 4, seat * 4 + 4);
+    s.hands[seat].push(...extra);
+    events.push({ type: 'dealt', seat, cards: extra, visibleTo: seat });
+  }
+  s.stock = [];
+  s.phase = 'playing';
+  s.trickLeader = nextSeat(s.dealer);
+  s.turn = s.trickLeader;
+  return { ok: true, state: s, events };
 }
