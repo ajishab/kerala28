@@ -1,5 +1,5 @@
 import { ENGINE_VERSION } from '@kerala28/engine';
-import { guestHandle, mintToken, verifyToken, type Identity } from './auth';
+import { getJwks, guestHandle, mintToken, verifySupabaseJwt, verifyToken, type Identity } from './auth';
 import { rateLimit } from './ratelimit';
 import type { Env } from './env';
 
@@ -19,7 +19,10 @@ async function identify(req: Request, env: Env): Promise<Identity | null> {
   const bearer = req.headers.get('authorization');
   const token = bearer?.startsWith('Bearer ') ? bearer.slice(7) : new URL(req.url).searchParams.get('token');
   if (!token) return null;
-  return verifyToken(token, env.DEV_AUTH_SECRET);
+  const dots = token.split('.').length - 1;
+  if (dots === 2) return verifySupabaseJwt(token, await getJwks(env)); // Supabase JWT
+  if (dots === 1) return verifyToken(token, env.DEV_AUTH_SECRET); // dev/test token
+  return null;
 }
 
 /** Forward a WebSocket upgrade to a DO with trusted identity headers
@@ -30,6 +33,7 @@ function forwardUpgrade(req: Request, url: string, id: Identity): Request {
   const fwd = new Request(url, req);
   fwd.headers.set('x-player-id', id.playerId);
   fwd.headers.set('x-handle', id.handle);
+  fwd.headers.set('x-is-anonymous', id.isAnonymous === false ? '0' : '1');
   return fwd;
 }
 
@@ -39,6 +43,7 @@ function identityHeaders(id: Identity): Headers {
   const h = new Headers();
   h.set('x-player-id', id.playerId);
   h.set('x-handle', id.handle);
+  h.set('x-is-anonymous', id.isAnonymous === false ? '0' : '1');
   return h;
 }
 
@@ -57,7 +62,12 @@ export default {
 
     if (req.method === 'POST' && url.pathname === '/api/guest') {
       if (!rateLimit(`guest:${ip}`, 20, 60_000)) return Response.json({ error: 'rate_limited' }, { status: 429 });
-      const identity: Identity = { playerId: crypto.randomUUID(), handle: guestHandle(), iat: Date.now() };
+      const identity: Identity = {
+        playerId: crypto.randomUUID(),
+        handle: guestHandle(),
+        iat: Date.now(),
+        isAnonymous: true,
+      };
       const token = await mintToken(identity, env.DEV_AUTH_SECRET);
       return Response.json({ token, playerId: identity.playerId, handle: identity.handle });
     }
