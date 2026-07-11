@@ -59,6 +59,16 @@ export class WsClient {
     this.listeners.push(fn);
   }
 
+  /** Synchronously discard any messages already queued (no waiting for more).
+   *  Used to clear incidental setup broadcasts (e.g. peer-connect presence
+   *  messages fired while other test sockets are still being established)
+   *  before asserting on messages produced by a specific action under test. */
+  drainQueued(): ServerMsg[] {
+    const drained = this.queue;
+    this.queue = [];
+    return drained;
+  }
+
   send(msg: ClientMsg): void {
     this.ws.send(JSON.stringify(msg));
   }

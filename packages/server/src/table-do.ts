@@ -201,6 +201,17 @@ export class GameTable extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) this.send(ws, msg);
   }
 
+  /** Apply a move, persist, and fan out. Returns null on success, engine error string on rejection. */
+  private async applyAndBroadcast(move: Move): Promise<string | null> {
+    if (!this.state) return 'not_started';
+    const r = applyMove(this.state, move);
+    if (!r.ok) return r.error;
+    this.state = r.state;
+    await this.persist(r.events);
+    this.broadcast(r.events);
+    return null;
+  }
+
   // ---- websockets -----------------------------------------------------
 
   private handleWs(req: Request): Response {
@@ -251,8 +262,12 @@ export class GameTable extends DurableObject<Env> {
       this.send(ws, this.msgFor(seat, null));
       return;
     }
-    // msg.type === 'move' lands in Task 6
-    this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: 'not_implemented' });
+    if (msg.type === 'move') {
+      const move = { ...msg.move, seat } as Move; // server-authoritative seat
+      const error = await this.applyAndBroadcast(move);
+      if (error) this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: error });
+      return;
+    }
   }
 
   override async webSocketClose(ws: WebSocket): Promise<void> {
