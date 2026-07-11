@@ -6,7 +6,14 @@ export default defineWorkersConfig({
     poolOptions: {
       workers: {
         wrangler: { configPath: './wrangler.jsonc' },
-        miniflare: { bindings: { DEV_AUTH_SECRET: 'test-secret' } },
+        miniflare: {
+          bindings: {
+            DEV_AUTH_SECRET: 'test-secret',
+            MM_WINDOW_BASE: '50',
+            MM_WINDOW_STEP: '1000',
+            MM_WINDOW_STEP_MS: '200',
+          },
+        },
         // SQLite-backed Durable Object storage can leave a transient .sqlite-shm
         // sidecar file behind even without explicit writes (workerd may open a
         // shared-memory WAL segment internally). @cloudflare/vitest-pool-workers'
