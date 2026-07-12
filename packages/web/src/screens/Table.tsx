@@ -9,12 +9,15 @@ import type { GameSocket, SocketStatus } from '../socket';
 import { createStore, useStore } from '../store';
 import { initialTableState, reduceTable, type TableInput, type TableUiState } from '../tableStore';
 import { seatAt, type TablePos } from '../seats';
+import { BidSheet } from '../components/BidSheet';
+import { CallTrumpButton } from '../components/CallTrumpButton';
 import { ConnectionOverlay } from '../components/ConnectionOverlay';
 import { HandFan } from '../components/HandFan';
 import { SeatBadge } from '../components/SeatBadge';
 import { StatusStrip } from '../components/StatusStrip';
 import { Toasts } from '../components/Toasts';
 import { TrickArea } from '../components/TrickArea';
+import { TrumpPicker } from '../components/TrumpPicker';
 import { TurnTimer } from '../components/TurnTimer';
 import { WaitingPanel } from '../components/WaitingPanel';
 
@@ -33,9 +36,6 @@ function statusToConn(st: SocketStatus): 'connecting' | 'open' | 'reconnecting' 
   return st.kind;
 }
 
-/** Controller: owns session/join/socket lifecycle. Mount = deep-link boot
- *  (G6): read session → idempotent POST /join if this table isn't ours yet →
- *  persist {tableId, seat} → open the socket. Unmount = close + detach. */
 export function Table(props: TableProps) {
   const { code, api, createSocket, navigate, now = Date.now } = props;
   const store = useMemo(() => createStore<TableUiState>(initialTableState), [code]);
@@ -127,8 +127,6 @@ export interface TableViewProps {
   now?: () => number;
 }
 
-/** Pure presentation — tests (and the tutorial, Task 12) render this
- *  directly with fixture states. */
 export function TableView(props: TableViewProps) {
   const { state, code, onMove, onFillBots, onLeave, onTakeOver, onCueDone, onToastExpire } = props;
   const isOnline = props.isOnline ?? (() => navigator.onLine);
@@ -179,6 +177,14 @@ export function TableView(props: TableViewProps) {
         <div class="table-side">{badge('right')}</div>
       </div>
       <StatusStrip view={view} seats={seats} />
+      {view.phase === 'bidding' && <BidSheet legal={state.legal} highBid={view.highBid} onMove={onMove} />}
+      {view.phase === 'trump_selection' && <TrumpPicker legal={state.legal} onMove={onMove} />}
+      {view.phase === 'playing' && <CallTrumpButton legal={state.legal} onMove={onMove} />}
+      {view.mustPlayTrump && (
+        <p class="hint" data-testid="must-play-trump">
+          You called — you must play a trump card.
+        </p>
+      )}
       <TurnTimer anchor={state.turnAnchor} now={now} />
       <div class="table-bottom">
         {badge('bottom')}
