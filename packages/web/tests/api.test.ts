@@ -1,0 +1,129 @@
+import { describe, expect, it, vi } from 'vitest';
+import { readConfig } from '../src/config';
+import type { TokenProvider } from '../src/auth';
+import { apiErrorCopy, createApi, type ApiErrorCode } from '../src/api';
+
+const CFG = readConfig({ VITE_API_URL: 'https://srv.test' });
+
+function stubTokens(overrides: Partial<TokenProvider> = {}): TokenProvider {
+  return {
+    kind: 'guest',
+    getToken: vi.fn(async () => 'tok-1'),
+    onUnauthorized: vi.fn(async () => undefined),
+    getHandle: async () => 'Guest-TEST',
+    upgrade: {
+      available: false,
+      withEmail: async () => ({ ok: false }),
+      setHandle: async () => ({ ok: false }),
+    },
+    ...overrides,
+  };
+}
+
+function stubFetch(queue: Array<{ status: number; body?: unknown } | Error>) {
+  const calls: { url: string; init: RequestInit | undefined }[] = [];
+  const fn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), init });
+    const next = queue.shift();
+    if (next === undefined) throw new Error('fetch queue exhausted');
+    if (next instanceof Error) throw next;
+    return new Response(next.body === undefined ? null : JSON.stringify(next.body), { status: next.status });
+  }) as typeof fetch;
+  return { fn, calls };
+}
+
+describe('happy paths + bearer attach', () => {
+  it('createTable posts the format with Authorization and content-type', async () => {
+    const { fn, calls } = stubFetch([{ status: 200, body: { tableId: 'KJ8M2P', seat: 0 } }]);
+    const api = createApi(CFG, stubTokens(), fn);
+    const r = await api.createTable(3);
+    expect(r).toEqual({ ok: true, value: { tableId: 'KJ8M2P', seat: 0 } });
+    expect(calls[0]!.url).toBe('https://srv.test/api/tables');
+    expect(calls[0]!.init?.method).toBe('POST');
+    const headers = calls[0]!.init?.headers as Record<string, string>;
+    expect(headers.authorization).toBe('Bearer tok-1');
+    expect(headers['content-type']).toBe('application/json');
+    expect(calls[0]!.init?.body).toBe('{"format":3}');
+  });
+
+  it('joinTable / fillBots / getMe hit the exact documented routes', async () => {
+    const { fn, calls } = stubFetch([
+      { status: 200, body: { seat: 2, tableId: 'KJ8M2P' } },
+      { status: 200, body: { ok: true, filled: 3 } },
+      { status: 200, body: { playerId: 'p', handle: 'H', isAnonymous: true, records: [], ratings: [] } },
+    ]);
+    const api = createApi(CFG, stubTokens(), fn);
+    expect(await api.joinTable('KJ8M2P')).toEqual({ ok: true, value: { seat: 2, tableId: 'KJ8M2P' } });
+    expect(await api.fillBots('KJ8M2P')).toEqual({ ok: true, value: { filled: 3 } });
+    const me = await api.getMe();
+    expect(me.ok && me.value.handle).toBe('H');
+    expect(calls.map((c) => c.url)).toEqual([
+      'https://srv.test/api/tables/KJ8M2P/join',
+      'https://srv.test/api/tables/KJ8M2P/fill-bots',
+      'https://srv.test/api/me',
+    ]);
+    expect(calls[2]!.init?.method).toBe('GET');
+  });
+});
+
+describe('error mapping — every documented code', () => {
+  const cases: [number, string, ApiErrorCode][] = [
+    [400, 'bad_format', 'bad_format'],
+    [400, 'bad_body', 'bad_body'],
+    [404, 'no_such_table', 'no_such_table'],
+    [409, 'table_full', 'table_full'],
+    [403, 'not_seated', 'not_seated'],
+    [429, 'rate_limited', 'rate_limited'],
+    [500, 'create_failed', 'create_failed'],
+    [500, 'never_heard_of_it', 'unknown'],
+  ];
+  it.each(cases)('%i %s → %s', async (status, code, expected) => {
+    const { fn } = stubFetch([{ status, body: { error: code } }]);
+    const api = createApi(CFG, stubTokens(), fn);
+    expect(await api.joinTable('X')).toEqual({ ok: false, error: expected });
+  });
+
+  it('non-JSON error body → unknown; thrown fetch → network', async () => {
+    const { fn } = stubFetch([{ status: 500 }]);
+    expect(await createApi(CFG, stubTokens(), fn).getMe()).toEqual({ ok: false, error: 'unknown' });
+    const broken = stubFetch([new Error('boom')]);
+    expect(await createApi(CFG, stubTokens(), broken.fn).getMe()).toEqual({ ok: false, error: 'network' });
+  });
+});
+
+describe('401 handling', () => {
+  it('calls onUnauthorized then retries exactly once with a fresh token', async () => {
+    let calls = 0;
+    const tokens = stubTokens({
+      getToken: vi.fn(async () => (calls++ === 0 ? 'stale' : 'fresh')),
+    });
+    const { fn, calls: fetches } = stubFetch([
+      { status: 401, body: { error: 'unauthenticated' } },
+      { status: 200, body: { seat: 1, tableId: 'T' } },
+    ]);
+    const api = createApi(CFG, tokens, fn);
+    expect(await api.joinTable('T')).toEqual({ ok: true, value: { seat: 1, tableId: 'T' } });
+    expect(tokens.onUnauthorized).toHaveBeenCalledTimes(1);
+    expect((fetches[1]!.init?.headers as Record<string, string>).authorization).toBe('Bearer fresh');
+  });
+
+  it('a second 401 gives up as unauthorized (no retry loop)', async () => {
+    const tokens = stubTokens();
+    const { fn, calls } = stubFetch([
+      { status: 401, body: { error: 'unauthenticated' } },
+      { status: 401, body: { error: 'unauthenticated' } },
+    ]);
+    expect(await createApi(CFG, tokens, fn).getMe()).toEqual({ ok: false, error: 'unauthorized' });
+    expect(calls).toHaveLength(2);
+  });
+});
+
+describe('apiErrorCopy', () => {
+  it('has human copy for every ApiErrorCode', () => {
+    const codes: ApiErrorCode[] = [
+      'bad_format', 'bad_body', 'no_such_table', 'table_full', 'not_seated',
+      'rate_limited', 'create_failed', 'unauthorized', 'network', 'unknown',
+    ];
+    for (const c of codes) expect(apiErrorCopy(c).length).toBeGreaterThan(8);
+  });
+});
