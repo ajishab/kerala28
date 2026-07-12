@@ -63,7 +63,8 @@ land before v1 is declared complete:
 
 ## Deploy
 
-Static output in `dist/` (Cloudflare Pages-ready: `pnpm -F @kerala28/web
-build`, upload `dist/`). Launch gates: server TLS cert on the new subdomain
-(wss://) and server CORS headers for cross-origin fetch — both server-side,
-outside this package.
+`pnpm run deploy` at the repo root: builds `dist/` here, then deploys it as
+Workers static assets on the `kerala28-server` Worker (`env.production` in
+packages/server/wrangler.jsonc). The PWA and /api share one origin, so there
+are no CORS or cross-origin-TLS launch gates — same-origin is a design
+invariant. `pnpm run deploy:staging` updates the DB-less staging API worker.
