@@ -12,6 +12,20 @@ export default defineWorkersConfig({
             MM_WINDOW_BASE: '50',
             MM_WINDOW_STEP: '1000',
             MM_WINDOW_STEP_MS: '200',
+            // Explicitly pinned empty: miniflare auto-loads a developer's local
+            // packages/server/.dev.vars (which, per docs/supabase-setup.md, is
+            // expected to hold the REAL Supabase project's URL/service key for
+            // manual `wrangler dev` testing — there is only one, free-tier
+            // Supabase project). Without this override those real credentials
+            // would silently flow into this suite too, and dbConfig()'s
+            // null-gate (src/db.ts) would then perform genuine persistence
+            // against production from every test run. An explicit binding here
+            // always wins over .dev.vars (proven by vitest.db.config.ts, whose
+            // fake SUPABASE_URL is what tests-db/**/*.test.ts actually observes),
+            // so this suite stays database-less regardless of local .dev.vars
+            // contents.
+            SUPABASE_URL: '',
+            SUPABASE_SERVICE_KEY: '',
           },
         },
         // SQLite-backed Durable Object storage can leave a transient .sqlite-shm
