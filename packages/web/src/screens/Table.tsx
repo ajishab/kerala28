@@ -1,7 +1,22 @@
-import type { Api } from '../api';
+import type { Move } from '@kerala28/engine';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { apiErrorCopy, type Api, type ApiErrorCode } from '../api';
 import type { TokenProvider } from '../auth';
+import { clientMove } from '../protocol';
 import type { Route } from '../router';
-import type { GameSocket } from '../socket';
+import { loadSession, saveSession } from '../session';
+import type { GameSocket, SocketStatus } from '../socket';
+import { createStore, useStore } from '../store';
+import { initialTableState, reduceTable, type TableInput, type TableUiState } from '../tableStore';
+import { seatAt, type TablePos } from '../seats';
+import { ConnectionOverlay } from '../components/ConnectionOverlay';
+import { HandFan } from '../components/HandFan';
+import { SeatBadge } from '../components/SeatBadge';
+import { StatusStrip } from '../components/StatusStrip';
+import { Toasts } from '../components/Toasts';
+import { TrickArea } from '../components/TrickArea';
+import { TurnTimer } from '../components/TurnTimer';
+import { WaitingPanel } from '../components/WaitingPanel';
 
 export interface TableProps {
   code: string;
@@ -9,16 +24,174 @@ export interface TableProps {
   tokens: TokenProvider;
   createSocket(code: string): GameSocket;
   navigate(r: Route): void;
+  now?: () => number;
+  isOnline?: () => boolean;
 }
 
-export function Table({ code, navigate }: TableProps) {
+function statusToConn(st: SocketStatus): 'connecting' | 'open' | 'reconnecting' | 'replaced' | 'closed' {
+  if (st.kind === 'terminal') return st.reason === 'replaced' ? 'replaced' : 'closed';
+  return st.kind;
+}
+
+/** Controller: owns session/join/socket lifecycle. Mount = deep-link boot
+ *  (G6): read session → idempotent POST /join if this table isn't ours yet →
+ *  persist {tableId, seat} → open the socket. Unmount = close + detach. */
+export function Table(props: TableProps) {
+  const { code, api, createSocket, navigate, now = Date.now } = props;
+  const store = useMemo(() => createStore<TableUiState>(initialTableState), [code]);
+  const sockRef = useRef<GameSocket | null>(null);
+  const [joinError, setJoinError] = useState<ApiErrorCode | null>(null);
+
+  const dispatch = (input: TableInput): void => store.update((s) => reduceTable(s, input));
+
+  useEffect(() => {
+    let disposed = false;
+    void (async () => {
+      const sess = loadSession();
+      if (sess === null || sess.tableId !== code) {
+        const joined = await api.joinTable(code);
+        if (disposed) return;
+        if (!joined.ok) {
+          setJoinError(joined.error);
+          return;
+        }
+        saveSession({ tableId: joined.value.tableId, seat: joined.value.seat });
+      }
+      if (disposed) return;
+      const sock = createSocket(code);
+      sockRef.current = sock;
+      sock.onMessage = (msg, epoch) => dispatch({ kind: 'msg', epoch, at: now(), msg });
+      sock.onStatus = (st) => dispatch({ kind: 'conn', epoch: st.epoch, at: now(), status: statusToConn(st) });
+      sock.connect();
+    })();
+    const fastReconnect = (): void => sockRef.current?.reconnectNow();
+    window.addEventListener('online', fastReconnect);
+    document.addEventListener('visibilitychange', fastReconnect);
+    return () => {
+      disposed = true;
+      window.removeEventListener('online', fastReconnect);
+      document.removeEventListener('visibilitychange', fastReconnect);
+      sockRef.current?.close();
+      sockRef.current = null;
+    };
+  }, [code]);
+
+  const state = useStore(store);
+
+  const sendMove = (move: Move): void => {
+    const s = store.get();
+    if (s.pending !== null || s.conn !== 'open') return; // input lock; never queued
+    if (sockRef.current?.send(clientMove(move))) dispatch({ kind: 'moveSent', move });
+  };
+
+  if (joinError !== null) {
+    return (
+      <main class="screen">
+        <h1>Table {code}</h1>
+        <p class="error" role="alert">
+          {apiErrorCopy(joinError)}
+        </p>
+        <button class="btn" onClick={() => navigate({ name: 'home' })}>
+          Home
+        </button>
+      </main>
+    );
+  }
+
   return (
-    <main class="screen">
-      <button class="btn ghost" onClick={() => navigate({ name: 'home' })}>
-        ← Leave
-      </button>
-      <h1>Table {code}</h1>
-      <p role="status">Connecting…</p>
+    <TableView
+      state={state}
+      code={code}
+      onMove={sendMove}
+      onFillBots={() => void props.api.fillBots(code)}
+      onLeave={() => navigate({ name: 'home' })}
+      onTakeOver={() => sockRef.current?.reconnectNow()}
+      onCueDone={(id) => dispatch({ kind: 'cueDone', id })}
+      onToastExpire={(id) => dispatch({ kind: 'toastExpired', id })}
+      isOnline={props.isOnline}
+      now={props.now}
+    />
+  );
+}
+
+export interface TableViewProps {
+  state: TableUiState;
+  code: string;
+  onMove(move: Move): void;
+  onFillBots(): void;
+  onLeave(): void;
+  onTakeOver(): void;
+  onCueDone(id: number): void;
+  onToastExpire(id: number): void;
+  isOnline?: () => boolean;
+  now?: () => number;
+}
+
+/** Pure presentation — tests (and the tutorial, Task 12) render this
+ *  directly with fixture states. */
+export function TableView(props: TableViewProps) {
+  const { state, code, onMove, onFillBots, onLeave, onTakeOver, onCueDone, onToastExpire } = props;
+  const isOnline = props.isOnline ?? (() => navigator.onLine);
+  const now = props.now ?? Date.now;
+  const { view, seats } = state;
+
+  const overlay = (
+    <ConnectionOverlay
+      conn={state.conn}
+      reconnectingSince={state.reconnectingSince}
+      offline={!isOnline()}
+      onTakeOver={onTakeOver}
+      onLeave={onLeave}
+      now={now}
+    />
+  );
+
+  if (view === null) {
+    return (
+      <main class="screen table-screen">
+        <WaitingPanel code={code} seats={seats} onFillBots={onFillBots} onLeave={onLeave} />
+        {overlay}
+      </main>
+    );
+  }
+
+  const self = view.seat;
+  const badge = (pos: TablePos) => {
+    const seat = seatAt(self, pos);
+    const info = seats?.find((s) => s.seat === seat) ?? null;
+    if (info === null) return null;
+    return (
+      <SeatBadge
+        info={info}
+        cards={view.handCounts[seat]}
+        isTurn={view.turn === seat && view.phase !== 'match_complete'}
+        isSelf={seat === self}
+      />
+    );
+  };
+
+  return (
+    <main class="screen table-screen">
+      <div class="table-top">{badge('top')}</div>
+      <div class="table-mid">
+        <div class="table-side">{badge('left')}</div>
+        <TrickArea self={self} trick={view.trick} cues={state.cues} seats={seats} onCueDone={onCueDone} />
+        <div class="table-side">{badge('right')}</div>
+      </div>
+      <StatusStrip view={view} seats={seats} />
+      <TurnTimer anchor={state.turnAnchor} now={now} />
+      <div class="table-bottom">
+        {badge('bottom')}
+        <HandFan
+          hand={view.hand}
+          legal={state.legal}
+          pending={state.pending !== null}
+          myTrumpCard={view.myTrumpCard}
+          onPlay={(card) => onMove({ type: 'PLAY', seat: self, card })}
+        />
+      </div>
+      <Toasts toasts={state.toasts} onExpire={onToastExpire} />
+      {overlay}
     </main>
   );
 }

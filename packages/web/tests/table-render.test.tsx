@@ -1,0 +1,189 @@
+import { render, screen } from '@testing-library/preact';
+import { describe, expect, it, vi } from 'vitest';
+import { initialTableState, type TableUiState } from '../src/tableStore';
+import { TableView } from '../src/screens/Table';
+import { mkSeats, mkView, playingLegal, playingView } from './fixtures/server-msgs';
+
+function uiState(over: Partial<TableUiState>): TableUiState {
+  return { ...initialTableState, epoch: 1, conn: 'open', ...over };
+}
+
+function renderTable(over: Partial<TableUiState>, props: Partial<Parameters<typeof TableView>[0]> = {}) {
+  const noop = (): void => undefined;
+  return render(
+    <TableView
+      state={uiState(over)}
+      code="ABC234"
+      onMove={noop}
+      onFillBots={noop}
+      onLeave={noop}
+      onTakeOver={noop}
+      onCueDone={noop}
+      onToastExpire={noop}
+      isOnline={() => true}
+      {...props}
+    />,
+  );
+}
+
+describe('seat rotation — self always bottom, partner top, next seat left', () => {
+  it.each([0, 1, 2, 3] as const)('own seat %i', (self) => {
+    const { container } = renderTable({ view: mkView({ seat: self }), seats: mkSeats() });
+    const at = (sel: string): string =>
+      container.querySelector(`${sel} .seat-badge`)!.getAttribute('data-seat')!;
+    expect(at('.table-bottom')).toBe(String(self));
+    expect(at('.table-mid > .table-side:first-child')).toBe(String((self + 1) % 4)); // left
+    expect(at('.table-top')).toBe(String((self + 2) % 4)); // partner
+    expect(at('.table-mid > .table-side:last-child')).toBe(String((self + 3) % 4)); // right
+  });
+});
+
+describe('hidden information never renders', () => {
+  it('opponents show counts, never card faces; only own hand + trick are face-up', () => {
+    const view = playingView({ trick: [{ seat: 1, card: 'KD', afterReveal: false }] });
+    const { container } = renderTable({ view, seats: mkSeats(), legal: playingLegal });
+    const faces = container.querySelectorAll('.card-face');
+    expect(faces).toHaveLength(view.hand.length + 1); // 7 own cards + 1 trick card
+    expect(screen.getByTestId('seat-1').textContent).toContain('8 cards');
+  });
+
+  it('NO suit glyph in the status strip while trump is concealed', () => {
+    const { container } = renderTable({ view: playingView(), seats: mkSeats() });
+    expect(screen.getByTestId('trump-concealed')).toBeTruthy();
+    expect(screen.queryByTestId('trump-revealed')).toBeNull();
+    const strip = container.querySelector('.status-strip')!;
+    for (const glyph of ['♠', '♥', '♦', '♣']) expect(strip.textContent).not.toContain(glyph);
+  });
+
+  it('revealed trump shows the glyph', () => {
+    const view = playingView({ trumpRevealed: true, trumpSuit: 'S', myTrumpCard: null });
+    renderTable({ view, seats: mkSeats() });
+    expect(screen.getByTestId('trump-revealed').textContent).toBe('♠');
+    expect(screen.queryByTestId('trump-concealed')).toBeNull();
+  });
+
+  it("the bidder's concealed trump renders face-down beside the fan", () => {
+    const { container } = renderTable({ view: playingView(), seats: mkSeats() });
+    const slot = screen.getByTestId('my-trump');
+    expect(slot.querySelector('.card-back')).not.toBeNull();
+    expect(container.querySelectorAll('.card-back')).toHaveLength(1);
+  });
+});
+
+describe('hand fan affordances', () => {
+  it('legal cards tappable, illegal cards dimmed but PRESENT', () => {
+    const { container } = renderTable({ view: playingView(), seats: mkSeats(), legal: playingLegal });
+    const fan = container.querySelector('.hand-fan')!;
+    expect(fan.querySelectorAll('.card-face')).toHaveLength(7); // nothing removed
+    expect(fan.querySelectorAll('button.card-face:not(.dimmed)')).toHaveLength(4); // the 4 legal hearts
+    expect(fan.querySelectorAll('.card-face.dimmed')).toHaveLength(3); // 7C 8C QC dimmed
+  });
+
+  it('nothing dimmed and nothing tappable when it is not our turn', () => {
+    const { container } = renderTable({ view: playingView({ turn: 2 }), seats: mkSeats(), legal: [] });
+    const fan = container.querySelector('.hand-fan')!;
+    expect(fan.querySelectorAll('.card-face.dimmed')).toHaveLength(0);
+    expect(fan.querySelectorAll('button.card-face')).toHaveLength(0);
+  });
+
+  it('pending move makes the whole fan inert', () => {
+    const { container } = renderTable({
+      view: playingView(),
+      seats: mkSeats(),
+      legal: playingLegal,
+      pending: { type: 'PLAY', seat: 0, card: 'JH' },
+    });
+    const fan = container.querySelector('.hand-fan')!;
+    expect(fan.getAttribute('data-pending')).toBe('1');
+    expect(fan.querySelectorAll('button.card-face')).toHaveLength(0);
+  });
+});
+
+describe('status strip', () => {
+  it('bid + bidder handle, captured points /28, negative match scores, target', () => {
+    const view = playingView({ scores: [-2, 4], capturedPoints: [9, 6], target: 6 });
+    renderTable({ view, seats: mkSeats() });
+    expect(screen.getByTestId('bid-cell').textContent).toBe('Bid 16 — You');
+    expect(screen.getByTestId('points-cell').textContent).toBe('Us 9 · Them 6 / 28');
+    expect(screen.getByTestId('score-cell').textContent).toBe('Match -2 : 4 → 6');
+  });
+});
+
+describe('turn glow + timer', () => {
+  it('exactly the turn seat glows (unless match complete)', () => {
+    const { container } = renderTable({ view: playingView({ turn: 2 }), seats: mkSeats() });
+    const glowing = container.querySelectorAll('.seat-badge.turn');
+    expect(glowing).toHaveLength(1);
+    expect(glowing[0]!.getAttribute('data-seat')).toBe('2');
+  });
+
+  it('timer counts down from the anchor', () => {
+    renderTable(
+      { view: playingView(), seats: mkSeats(), turnAnchor: { seat: 0, at: 1000 } },
+      { now: () => 11_000 },
+    );
+    expect(screen.getByTestId('turn-timer').textContent).toBe('35s');
+  });
+});
+
+describe('connection states (G3)', () => {
+  it('reconnecting < 1.5 s: table rendered, no pill, no overlay', () => {
+    renderTable(
+      { view: playingView(), seats: mkSeats(), conn: 'reconnecting', reconnectingSince: 1000 },
+      { now: () => 2000 },
+    );
+    expect(screen.queryByTestId('reconnect-pill')).toBeNull();
+    expect(screen.queryByTestId('replaced-overlay')).toBeNull();
+    expect(screen.getByTestId('bid-cell')).toBeTruthy(); // table still visible underneath
+  });
+
+  it('reconnecting ≥ 1.5 s: small pill, table still rendered', () => {
+    renderTable(
+      { view: playingView(), seats: mkSeats(), conn: 'reconnecting', reconnectingSince: 1000 },
+      { now: () => 3000 },
+    );
+    expect(screen.getByTestId('reconnect-pill')).toBeTruthy();
+    expect(screen.getByTestId('bid-cell')).toBeTruthy();
+  });
+
+  it('replaced: full overlay with Take over here', () => {
+    const onTakeOver = vi.fn();
+    renderTable({ view: playingView(), seats: mkSeats(), conn: 'replaced' }, { onTakeOver });
+    const overlay = screen.getByTestId('replaced-overlay');
+    expect(overlay.textContent).toContain('another tab or device');
+    (screen.getByText('Take over here') as HTMLButtonElement).click();
+    expect(onTakeOver).toHaveBeenCalled();
+  });
+
+  it('offline: honest blocking overlay', () => {
+    renderTable({ view: playingView(), seats: mkSeats() }, { isOnline: () => false });
+    expect(screen.getByTestId('offline-overlay').textContent).toContain('offline');
+  });
+});
+
+describe('pre-game waiting panel', () => {
+  it('big code, joined handles, fill-bots', () => {
+    const onFillBots = vi.fn();
+    renderTable(
+      { view: null, seats: mkSeats([{ seat: 2, occupied: false, handle: 'open' }, { seat: 3, occupied: false, handle: 'open' }]) },
+      { onFillBots },
+    );
+    expect(screen.getByTestId('table-code').textContent).toBe('ABC234');
+    (screen.getByTestId('fill-bots') as HTMLButtonElement).click();
+    expect(onFillBots).toHaveBeenCalled();
+  });
+});
+
+describe('bot/away chips', () => {
+  it('bot, bot-controlled (away takeover), and disconnected chips render', () => {
+    const seats = mkSeats([
+      { seat: 1, isBot: true },
+      { seat: 2, isBot: false, botControlled: true },
+      { seat: 3, isBot: false, connected: false },
+    ]);
+    renderTable({ view: playingView(), seats });
+    expect(screen.getByTestId('seat-1').textContent).toContain('BOT');
+    expect(screen.getByTestId('seat-2').textContent).toContain('BOT (away)');
+    expect(screen.getByTestId('seat-3').textContent).toContain('away');
+  });
+});
