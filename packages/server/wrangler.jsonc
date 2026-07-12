@@ -1,14 +1,49 @@
 {
-  "name": "kerala28-server",
+  // DELIBERATELY NOT "kerala28-server": the top-level (default) environment
+  // name must never collide with the production Worker's. With multiple
+  // environments defined, a bare `wrangler deploy` (no --env) only WARNS and
+  // then proceeds against the top-level environment (verified live on
+  // wrangler 4.110.0) — a colliding name would silently redeploy the live
+  // production Worker. With this distinct name, a bare deploy at worst
+  // creates a harmless throwaway kerala28-server-dev Worker; production is
+  // unreachable without an explicit `--env production`.
+  "name": "kerala28-server-dev",
   "main": "src/worker.ts",
   "compatibility_date": "2026-06-01",
+  "account_id": "1f563a145ab9a212307dfcaab7ee3724",
+
+  // Top-level environment = local dev (`wrangler dev`) and the vitest
+  // workers pool (vitest.config.ts wrangler.configPath). Deploys go through
+  // the root scripts ONLY — never run bare `wrangler deploy`:
+  //   pnpm run deploy:staging   (kerala28-server-staging: API only, DB-less)
   "durable_objects": {
     "bindings": [
       { "name": "GAME_TABLE", "class_name": "GameTable" },
       { "name": "MATCHMAKER", "class_name": "Matchmaker" }
     ]
   },
+  // DO migrations are top-level only and apply to every environment.
+  // Append new tags; never edit v1 in place.
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["GameTable", "Matchmaker"] }
-  ]
+  ],
+  "env": {
+    "staging": {
+      "name": "kerala28-server-staging",
+      // SUPABASE_URL alone lets staging verify real Supabase JWTs (JWKS
+      // fetch in auth.ts) so manual dev through the vite proxy works with
+      // Supabase sign-in. DATABASE-LESS BY DESIGN: SUPABASE_SERVICE_KEY must
+      // NEVER be set here (or as a staging secret) — dbConfig() requires
+      // BOTH vars, so without the key every persistence path is a no-op and
+      // no dev/e2e/CI run can ever write to the production database.
+      "vars": { "SUPABASE_URL": "https://ltpsgndxoyqoojrrqmer.supabase.co" },
+      // Non-inheritable: DO bindings must be redeclared per environment.
+      "durable_objects": {
+        "bindings": [
+          { "name": "GAME_TABLE", "class_name": "GameTable" },
+          { "name": "MATCHMAKER", "class_name": "Matchmaker" }
+        ]
+      }
+    }
+  }
 }
