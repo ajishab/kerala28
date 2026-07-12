@@ -17,6 +17,7 @@ import { ConnectionOverlay } from '../components/ConnectionOverlay';
 import { EmotePicker } from '../components/EmotePicker';
 import { HandFan } from '../components/HandFan';
 import { HandResult } from '../components/HandResult';
+import { HistorySheet } from '../components/HistorySheet';
 import { MatchEnd, SAVE_PROMPT_KEY } from '../components/MatchEnd';
 import { SeatBadge } from '../components/SeatBadge';
 import { StatusStrip } from '../components/StatusStrip';
@@ -233,6 +234,7 @@ export function TableView(props: TableViewProps) {
   const isOnline = props.isOnline ?? (() => navigator.onLine);
   const now = props.now ?? Date.now;
   const { view, seats } = state;
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const overlay = (
     <ConnectionOverlay
@@ -284,6 +286,11 @@ export function TableView(props: TableViewProps) {
         <div class="table-side">{badge('right')}</div>
       </div>
       <StatusStrip view={view} seats={seats} />
+      <div class="table-tools">
+        <button class="tool-btn" data-testid="history-open" onClick={() => setHistoryOpen(true)}>
+          History
+        </button>
+      </div>
       {view.phase === 'bidding' && <BidSheet legal={state.legal} highBid={view.highBid} onMove={onMove} />}
       {view.phase === 'trump_selection' && <TrumpPicker legal={state.legal} onMove={onMove} />}
       {view.phase === 'playing' && <CallTrumpButton legal={state.legal} onMove={onMove} />}
@@ -304,6 +311,14 @@ export function TableView(props: TableViewProps) {
         />
         <EmotePicker onEmote={props.onSendEmote} />
       </div>
+      <HistorySheet
+        open={historyOpen}
+        hands={state.history.hands}
+        currentTricks={state.history.tricks}
+        view={view}
+        seats={seats}
+        onClose={() => setHistoryOpen(false)}
+      />
       <Toasts toasts={state.toasts} onExpire={onToastExpire} />
       {view.winner === null && (
         <HandResult

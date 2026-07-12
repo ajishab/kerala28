@@ -1,4 +1,4 @@
-import type { GameEvent, Move, Seat, SeatView } from '@kerala28/engine';
+import type { CardId, GameEvent, HandResult, Move, Seat, SeatView } from '@kerala28/engine';
 import { PROTOCOL_VERSION, type EmoteKind, type SeatInfo, type ServerMsg } from './protocol';
 
 /** The correctness core: one pure reducer. Laws L1–L6 (see tests) keep every
@@ -13,6 +13,22 @@ export const RECONNECT_PILL_DELAY_MS = 1_500;
 /** Hard cap on the emote lane. Newest-per-seat replacement bounds it at 4 in
  *  practice; the slice is a belt-and-braces drop-oldest guarantee. */
 export const MAX_EMOTES = 8;
+
+/** History bound: last N completed hands (a format-6 match is ~11 hands typical). */
+export const MAX_HISTORY_HANDS = 12;
+
+/** One completed trick, reconstructed from public `played` events — the
+ *  snapshot has already moved past the trick by the time trick_won arrives. */
+export interface TrickRecord {
+  plays: { seat: Seat; card: CardId }[];
+  winner: Seat;
+  points: number;
+}
+
+export interface HandRecord {
+  result: HandResult;
+  tricks: TrickRecord[];
+}
 
 export interface Cue {
   id: number;
@@ -42,6 +58,14 @@ export interface TableUiState {
   pending: Move | null;
   cues: Cue[];
   emotes: EmoteCue[];
+  /** L7 derived presentation state — accumulated BESIDE the snapshot, never
+   *  instead of it. trickPlays: the trick in progress; lastTrick: the
+   *  held-trick render buffer TrickArea paints during the trick_won hold;
+   *  history: the in-session record the HistorySheet shows ("since you
+   *  joined" — a reload starts it fresh; the welcome snapshot has no backlog). */
+  trickPlays: { seat: Seat; card: CardId }[];
+  lastTrick: TrickRecord | null;
+  history: { hands: HandRecord[]; tricks: TrickRecord[] };
   /** Successor table announced by the server's rematch broadcast; Table
    *  navigates when this becomes non-null. */
   rematchTableId: string | null;
@@ -64,6 +88,9 @@ export const initialTableState: TableUiState = {
   pending: null,
   cues: [],
   emotes: [],
+  trickPlays: [],
+  lastTrick: null,
+  history: { hands: [], tricks: [] },
   rematchTableId: null,
   rematchUnavailable: false,
   toasts: [],
@@ -137,11 +164,33 @@ function applyMsg(s: TableUiState, msg: ServerMsg, at: number): TableUiState {
         legal: msg.legal, // L2: replaced wholesale
         pending: null, // L4
         turnAnchor: nextAnchor(s, msg.view, at),
+        trickPlays: msg.view.trick.map((p) => ({ seat: p.seat, card: p.card })),
       };
     case 'events': {
       let nextId = s.nextId;
       const added: Cue[] = msg.events.map((event) => ({ id: nextId++, event }));
       const cues = [...s.cues, ...added].slice(-MAX_CUES); // L3: bounded, drop-oldest
+      // L7: derived history — never touches view/seats/legal (still replaced
+      // wholesale below). Processed in event order so a bot-burst frame
+      // carrying [played, trick_won, hand_scored] lands correctly.
+      let trickPlays = s.trickPlays;
+      let lastTrick = s.lastTrick;
+      let history = s.history;
+      for (const e of msg.events) {
+        if (e.type === 'played') {
+          trickPlays = [...trickPlays, { seat: e.seat, card: e.card }];
+        } else if (e.type === 'trick_won') {
+          lastTrick = { plays: trickPlays, winner: e.seat, points: e.points };
+          history = { ...history, tricks: [...history.tricks, lastTrick] };
+          trickPlays = [];
+        } else if (e.type === 'hand_scored') {
+          history = {
+            hands: [...history.hands, { result: e.result, tricks: history.tricks }].slice(-MAX_HISTORY_HANDS),
+            tricks: [],
+          };
+          trickPlays = [];
+        }
+      }
       return {
         ...s,
         protocolSkew,
@@ -152,6 +201,9 @@ function applyMsg(s: TableUiState, msg: ServerMsg, at: number): TableUiState {
         cues,
         nextId,
         turnAnchor: nextAnchor(s, msg.view, at),
+        trickPlays,
+        lastTrick,
+        history,
       };
     }
     case 'seats':
