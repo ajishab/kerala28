@@ -1,4 +1,5 @@
 import preact from '@preact/preset-vite';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 // Dev-server proxy: the deployed server sends no CORS headers, so dev keeps
@@ -9,6 +10,18 @@ const proxyTarget = process.env.K28_PROXY_TARGET ?? 'https://kerala28-server.aji
 
 export default defineConfig({
   plugins: [preact()],
+  build: {
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('index.html', import.meta.url)),
+        sw: fileURLToPath(new URL('src/sw.ts', import.meta.url)),
+      },
+      output: {
+        // sw.js must be a stable, unhashed path at the scope root.
+        entryFileNames: (chunk) => (chunk.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js'),
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': { target: proxyTarget, changeOrigin: true, ws: true },

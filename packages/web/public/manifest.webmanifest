@@ -1,0 +1,14 @@
+{
+  "name": "Kerala28",
+  "short_name": "Kerala28",
+  "description": "The classic Kerala 28 card game — play in seconds, no signup.",
+  "start_url": "/#/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b3d2e",
+  "theme_color": "#0b3d2e",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icons/maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

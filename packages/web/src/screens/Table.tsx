@@ -10,6 +10,7 @@ import type { GameSocket, SocketStatus } from '../socket';
 import { createStore, useStore } from '../store';
 import { initialTableState, reduceTable, type TableInput, type TableUiState } from '../tableStore';
 import { seatAt, type TablePos } from '../seats';
+import { gateStore, maybeReloadForSkew } from '../sw-register';
 import { BidSheet } from '../components/BidSheet';
 import { CallTrumpButton } from '../components/CallTrumpButton';
 import { ConnectionOverlay } from '../components/ConnectionOverlay';
@@ -83,6 +84,15 @@ export function Table(props: TableProps) {
 
   const state = useStore(store);
   const winner = state.view?.winner ?? null;
+
+  // Publish this table's phase into the update gate; skew reloads share it.
+  const phase = state.view?.phase ?? null;
+  useEffect(() => {
+    gateStore.set({ route: 'table', phase });
+  }, [phase]);
+  useEffect(() => {
+    if (state.protocolSkew) maybeReloadForSkew(true, { route: 'table', phase });
+  }, [state.protocolSkew, phase]);
 
   // "Save your stats?" gating: only the Supabase build (guest tokens have no
   // upgrade path), only anonymous users, only after a completed match, with a
