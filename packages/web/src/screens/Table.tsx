@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { apiErrorCopy, type Api, type ApiErrorCode } from '../api';
 import type { TokenProvider } from '../auth';
 import { isFormat, type Format } from '../format';
-import { clientEmote, clientMove, type EmoteKind } from '../protocol';
+import { clientEmote, clientMove, clientRematch, type EmoteKind } from '../protocol';
 import type { Route } from '../router';
 import { clearSession, loadSession, saveSession } from '../session';
 import type { GameSocket, SocketStatus } from '../socket';
@@ -103,6 +103,18 @@ export function Table(props: TableProps) {
     void api.getMe().then((r) => setAnonForPrompt(r.ok ? r.value.isAnonymous : false));
   }, [winner]);
 
+  // Same-seats successor announced: keep this seat (assignments are identical
+  // by construction), persist the session, navigate. Fires on every connected
+  // client — tapper and peers alike.
+  const successor = state.rematchTableId;
+  useEffect(() => {
+    if (successor === null) return;
+    const seat = store.get().view?.seat;
+    if (seat === undefined) return;
+    saveSession({ tableId: successor, seat });
+    navigate({ name: 'table', code: successor });
+  }, [successor]);
+
   const sendMove = (move: Move): void => {
     const s = store.get();
     if (s.pending !== null || s.conn !== 'open') return;
@@ -118,7 +130,19 @@ export function Table(props: TableProps) {
     return sockRef.current?.send(clientEmote(kind)) ?? false;
   };
 
-  const rematch = async (): Promise<void> => {
+  /** Primary: same-seats rematch over the live socket (research §4.4). The
+   *  server answers EVERY socket with { type: 'rematch', tableId }; the
+   *  successor effect below navigates tapper and peers identically. */
+  const sendRematch = (): void => {
+    const s = store.get();
+    if (s.conn !== 'open') return;
+    sockRef.current?.send(clientRematch());
+  };
+
+  /** Explicit fallback ONLY — reached after the server latched
+   *  rematchUnavailable (MatchEnd has already relabeled the button): the
+   *  honest interim new-table flow, verbatim. */
+  const rematchNewTable = async (): Promise<void> => {
     const s = store.get();
     const view = s.view;
     if (view === null) return;
@@ -168,7 +192,11 @@ export function Table(props: TableProps) {
       onTakeOver={() => sockRef.current?.reconnectNow()}
       onCueDone={(id) => dispatch({ kind: 'cueDone', id })}
       onToastExpire={(id) => dispatch({ kind: 'toastExpired', id })}
-      onRematch={() => void rematch()}
+      onRematch={() => {
+        if (state.rematchUnavailable) void rematchNewTable();
+        else sendRematch();
+      }}
+      rematchSameSeats={!state.rematchUnavailable}
       onHomeAfterMatch={homeAfterMatch}
       showSavePrompt={tokens.upgrade.available && anonForPrompt === true && !saveDismissed}
       onSaveStats={() => navigate({ name: 'profile' })}
@@ -191,6 +219,7 @@ export interface TableViewProps {
   onCueDone(id: number): void;
   onToastExpire(id: number): void;
   onRematch(): void;
+  rematchSameSeats: boolean;
   onHomeAfterMatch(): void;
   showSavePrompt: boolean;
   onSaveStats(): void;
@@ -287,6 +316,7 @@ export function TableView(props: TableViewProps) {
       {view.winner !== null && (
         <MatchEnd
           view={view}
+          sameSeats={props.rematchSameSeats}
           showSavePrompt={props.showSavePrompt}
           onRematch={props.onRematch}
           onHome={props.onHomeAfterMatch}

@@ -26,7 +26,8 @@ export type ClientMsg =
   | { type: 'move'; move: Move }
   | { type: 'resync' }
   | { type: 'ping' }
-  | { type: 'emote'; kind: EmoteKind };
+  | { type: 'emote'; kind: EmoteKind }
+  | { type: 'rematch' };
 
 export type ServerMsg =
   | { type: 'state'; v: number; view: SeatView; seats: SeatInfo[]; legal: Move[] }
@@ -35,7 +36,8 @@ export type ServerMsg =
   | { type: 'error'; v: number; code: string }
   | { type: 'matched'; v: number; tableId: string; seat: Seat }
   | { type: 'pong'; v: number }
-  | { type: 'emote'; v: number; seat: Seat; kind: EmoteKind };
+  | { type: 'emote'; v: number; seat: Seat; kind: EmoteKind }
+  | { type: 'rematch'; v: number; tableId: string };
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
 const isSeat = (x: unknown): x is Seat => x === 0 || x === 1 || x === 2 || x === 3;
@@ -78,6 +80,8 @@ export function parseServerMsg(data: unknown): ServerMsg | null {
       return raw as unknown as ServerMsg;
     case 'emote':
       return isSeat(raw.seat) && isEmoteKind(raw.kind) ? (raw as unknown as ServerMsg) : null;
+    case 'rematch':
+      return typeof raw.tableId === 'string' ? (raw as unknown as ServerMsg) : null;
     default:
       return null;
   }
@@ -90,3 +94,4 @@ export const clientMove = (move: Move): string => JSON.stringify({ type: 'move',
 export const clientResync = (): string => JSON.stringify({ type: 'resync' } satisfies ClientMsg);
 export const clientPing = (): string => JSON.stringify({ type: 'ping' } satisfies ClientMsg);
 export const clientEmote = (kind: EmoteKind): string => JSON.stringify({ type: 'emote', kind } satisfies ClientMsg);
+export const clientRematch = (): string => JSON.stringify({ type: 'rematch' } satisfies ClientMsg);

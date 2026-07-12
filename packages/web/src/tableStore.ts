@@ -42,6 +42,12 @@ export interface TableUiState {
   pending: Move | null;
   cues: Cue[];
   emotes: EmoteCue[];
+  /** Successor table announced by the server's rematch broadcast; Table
+   *  navigates when this becomes non-null. */
+  rematchTableId: string | null;
+  /** Latched when the server said same-seats is impossible — MatchEnd
+   *  relabels its button to the honest new-table fallback. */
+  rematchUnavailable: boolean;
   toasts: ToastItem[];
   turnAnchor: { seat: Seat; at: number } | null;
   protocolSkew: boolean;
@@ -58,6 +64,8 @@ export const initialTableState: TableUiState = {
   pending: null,
   cues: [],
   emotes: [],
+  rematchTableId: null,
+  rematchUnavailable: false,
   toasts: [],
   turnAnchor: null,
   protocolSkew: false,
@@ -148,16 +156,21 @@ function applyMsg(s: TableUiState, msg: ServerMsg, at: number): TableUiState {
     }
     case 'seats':
       return { ...s, protocolSkew, seats: msg.seats };
-    case 'error':
+    case 'error': {
       // L4: the move did NOT apply — no new snapshot came, so `legal` is
-      // still accurate. Free the hand and toast the code.
+      // still accurate. Free the hand and toast the code. Rematch refusals
+      // additionally latch the honest-fallback flag.
+      const rematchUnavailable =
+        s.rematchUnavailable || msg.code === 'rematch_unavailable' || msg.code === 'rematch_failed';
       return {
         ...s,
         protocolSkew,
+        rematchUnavailable,
         pending: null,
         toasts: [...s.toasts, { id: s.nextId, code: msg.code }],
         nextId: s.nextId + 1,
       };
+    }
     case 'pong':
       return protocolSkew === s.protocolSkew ? s : { ...s, protocolSkew };
     case 'matched':
@@ -171,6 +184,8 @@ function applyMsg(s: TableUiState, msg: ServerMsg, at: number): TableUiState {
       const emotes = [...s.emotes.filter((e) => e.seat !== msg.seat), cue].slice(-MAX_EMOTES);
       return { ...s, protocolSkew, emotes, nextId: s.nextId + 1 };
     }
+    case 'rematch':
+      return { ...s, protocolSkew, rematchTableId: msg.tableId };
   }
 }
 

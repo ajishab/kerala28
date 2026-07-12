@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientEmote, clientMove, clientPing, clientResync, parseServerMsg } from '../src/protocol';
+import { clientEmote, clientMove, clientPing, clientRematch, clientResync, parseServerMsg } from '../src/protocol';
 
 const frame = (o: unknown): string => JSON.stringify(o);
 
@@ -36,6 +36,10 @@ describe('parseServerMsg accepts all six variants', () => {
     const m = parseServerMsg(frame({ type: 'emote', v: 1, seat: 2, kind: 'clap' }));
     expect(m).toEqual({ type: 'emote', v: 1, seat: 2, kind: 'clap' });
   });
+  it('rematch', () => {
+    const m = parseServerMsg(frame({ type: 'rematch', v: 1, tableId: 'abc-123' }));
+    expect(m).toEqual({ type: 'rematch', v: 1, tableId: 'abc-123' });
+  });
 });
 
 describe('parseServerMsg rejects garbage', () => {
@@ -55,6 +59,7 @@ describe('parseServerMsg rejects garbage', () => {
     ['emote with a free-form kind', frame({ type: 'emote', v: 1, seat: 2, kind: 'hello there' })],
     ['emote with a bad seat', frame({ type: 'emote', v: 1, seat: 9, kind: 'clap' })],
     ['emote without a kind', frame({ type: 'emote', v: 1, seat: 2 })],
+    ['rematch without tableId', frame({ type: 'rematch', v: 1 })],
   ])('%s → null', (_name, data) => {
     expect(parseServerMsg(data)).toBeNull();
   });
@@ -72,5 +77,8 @@ describe('client frame builders emit exact wire JSON', () => {
   });
   it('emote', () => {
     expect(clientEmote('nice')).toBe('{"type":"emote","kind":"nice"}');
+  });
+  it('rematch', () => {
+    expect(clientRematch()).toBe('{"type":"rematch"}');
   });
 });

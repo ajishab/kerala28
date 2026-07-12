@@ -4,6 +4,10 @@ export const SAVE_PROMPT_KEY = 'k28.saveprompt.v1';
 
 export interface MatchEndProps {
   view: SeatView;
+  /** True while the server can still produce a same-seats successor; false
+   *  once it reported rematch_unavailable/rematch_failed — the button then
+   *  becomes the explicitly-labeled create-new-table fallback. */
+  sameSeats: boolean;
   showSavePrompt: boolean;
   onRematch(): void;
   onHome(): void;
@@ -13,12 +17,11 @@ export interface MatchEndProps {
 
 /** Match-complete overlay. Two honest endings: first-to-+target, or the cut
  *  rule (a team falling to −target loses immediately) — the copy names which
- *  one happened. INTERIM: "Rematch" creates a NEW table with the same format —
- *  no same-seats primitive exists server-side yet. Same-seats rematch is a
- *  tracked hard v1-completion dependency (research §4.4, core social loop),
- *  owned by plans/2026-07-11-v1-completion-emotes-e2e.md Task 5, which swaps
- *  this button to keep the same 4 seats. */
-export function MatchEnd({ view, showSavePrompt, onRematch, onHome, onSaveStats, onDismissSave }: MatchEndProps) {
+ *  one happened. Rematch is one tap and keeps the same 4 seats/partnerships
+ *  (research §4.4, GameTable rematch primitive); when the server says
+ *  same-seats is impossible (a human seat abandoned), the button is relabeled
+ *  to the honest new-table flow — never a silent reshuffle. */
+export function MatchEnd({ view, sameSeats, showSavePrompt, onRematch, onHome, onSaveStats, onDismissSave }: MatchEndProps) {
   if (view.winner === null) return null;
   const myTeam = teamOf(view.seat);
   const won = view.winner === myTeam;
@@ -32,8 +35,8 @@ export function MatchEnd({ view, showSavePrompt, onRematch, onHome, onSaveStats,
           ? `Cut! ${loser === myTeam ? 'You' : 'They'} fell to ${view.scores[loser]} — reaching -${view.target} ends the match.`
           : `First to ${view.target}: final score ${view.scores[0]} : ${view.scores[1]}.`}
       </p>
-      <button class="btn primary" onClick={onRematch}>
-        Rematch (new table, same format)
+      <button class="btn primary" data-testid="match-end-rematch" onClick={onRematch}>
+        {sameSeats ? 'Rematch — same seats' : 'Rematch (new table, same format)'}
       </button>
       <button class="btn" data-testid="match-end-home" onClick={onHome}>
         Home

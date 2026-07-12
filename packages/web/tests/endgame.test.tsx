@@ -56,7 +56,7 @@ describe('HandResult overlay', () => {
 });
 
 describe('MatchEnd overlay', () => {
-  const base = { onRematch: vi.fn(), onHome: vi.fn(), onSaveStats: vi.fn(), onDismissSave: vi.fn() };
+  const base = { sameSeats: true, onRematch: vi.fn(), onHome: vi.fn(), onSaveStats: vi.fn(), onDismissSave: vi.fn() };
 
   it('normal +target win', () => {
     render(
@@ -89,17 +89,16 @@ describe('MatchEnd overlay', () => {
     );
   });
 
-  // INTERIM until the same-seats primitive lands (companion plan
-  // 2026-07-11-v1-completion-emotes-e2e.md Task 5, which updates this test).
-  it('rematch button is honestly labeled (new table)', () => {
+  it('rematch is one tap, same seats — with an honest new-table fallback label', () => {
     const onRematch = vi.fn();
-    render(
-      <MatchEnd view={mkView({ winner: 1, scores: [1, 3], target: 3, phase: 'match_complete' })} showSavePrompt={false} {...base} onRematch={onRematch} />,
-    );
-    const btn = screen.getByText(/Rematch/);
-    expect(btn.textContent).toContain('new table');
+    const view = mkView({ winner: 1, scores: [1, 3], target: 3, phase: 'match_complete' });
+    const { rerender } = render(<MatchEnd view={view} showSavePrompt={false} {...base} onRematch={onRematch} />);
+    const btn = screen.getByTestId('match-end-rematch');
+    expect(btn.textContent).toContain('same seats');
     act(() => btn.click());
     expect(onRematch).toHaveBeenCalled();
+    rerender(<MatchEnd view={view} showSavePrompt={false} {...base} onRematch={onRematch} sameSeats={false} />);
+    expect(screen.getByTestId('match-end-rematch').textContent).toContain('new table');
   });
 
   it('save-stats prompt renders only when showSavePrompt', () => {
@@ -171,11 +170,32 @@ async function mountFinished(api: Api, tokens: TokenProvider, sock = fakeSock())
 }
 
 describe('Table endgame wiring', () => {
-  // INTERIM until the same-seats primitive lands (companion plan Task 5).
-  it('Rematch: clears session, creates same-format table, re-fills bots (bot game), navigates', async () => {
+  it('Rematch: one tap sends the WS request; the successor frame keeps the seat, persists the session, navigates', async () => {
     const api = stubApi();
-    const { navigate } = await mountFinished(api, guestTokens);
-    act(() => screen.getByText(/Rematch/).click());
+    const { navigate, sock } = await mountFinished(api, guestTokens);
+    act(() => screen.getByTestId('match-end-rematch').click());
+    expect(sock.sent).toContain('{"type":"rematch"}');
+    act(() => sock.onMessage!({ type: 'rematch', v: 1, tableId: 'NEXT77' }, 1));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ name: 'table', code: 'NEXT77' }));
+    expect(api.createTable).not.toHaveBeenCalled(); // no new-table reshuffle
+    expect(api.fillBots).not.toHaveBeenCalled(); // bot seats re-fill server-side
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY)!)).toEqual({ tableId: 'NEXT77', seat: 0 }); // same seat kept
+  });
+
+  it('a peer that never tapped also follows the successor broadcast', async () => {
+    const { navigate, sock } = await mountFinished(stubApi(), guestTokens);
+    act(() => sock.onMessage!({ type: 'rematch', v: 1, tableId: 'NEXT77' }, 1));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ name: 'table', code: 'NEXT77' }));
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY)!)).toEqual({ tableId: 'NEXT77', seat: 0 });
+  });
+
+  it('fallback: after rematch_unavailable the button honestly creates a new table', async () => {
+    const api = stubApi();
+    const { navigate, sock } = await mountFinished(api, guestTokens);
+    act(() => sock.onMessage!({ type: 'error', v: 1, code: 'rematch_unavailable' }, 1));
+    const btn = screen.getByTestId('match-end-rematch');
+    expect(btn.textContent).toContain('new table'); // relabeled FIRST — never a silent reshuffle
+    act(() => btn.click());
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ name: 'table', code: 'NEXT77' }));
     expect(api.createTable).toHaveBeenCalledWith(1); // view.target === format
     expect(api.fillBots).toHaveBeenCalledWith('NEXT77'); // fixtures: 3 bot opponents

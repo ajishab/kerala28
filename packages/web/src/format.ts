@@ -33,6 +33,9 @@ const ERROR_COPY: Record<string, string> = {
   trump_already_revealed: 'Trump is already revealed.',
   cannot_call_when_leading: 'You cannot call trump when leading a trick.',
   rate_limited: 'Slow down a moment and try again.',
+  not_match_complete: 'The match is still going.',
+  rematch_unavailable: 'A player left — same-seats rematch is not available.',
+  rematch_failed: 'Could not set up the rematch — try again.',
 };
 
 export function errorCopy(code: string): string {

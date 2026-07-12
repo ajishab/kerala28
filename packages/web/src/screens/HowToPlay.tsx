@@ -53,6 +53,7 @@ export function HowToPlay({ navigate }: HowToPlayProps) {
             onCueDone={noop}
             onToastExpire={noop}
             onRematch={noop}
+            rematchSameSeats={true}
             onHomeAfterMatch={noop}
             showSavePrompt={false}
             onSaveStats={noop}

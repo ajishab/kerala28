@@ -24,6 +24,7 @@ function renderTable(over: Partial<TableUiState>, props: Partial<Parameters<type
       onToastExpire={noop}
       isOnline={() => true}
       onRematch={noop}
+      rematchSameSeats={true}
       onHomeAfterMatch={noop}
       showSavePrompt={false}
       onSaveStats={noop}
