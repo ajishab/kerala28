@@ -18,6 +18,7 @@ import {
   insertGameEvents,
   recordResult,
   type DbConfig,
+  type GameRow,
 } from './db';
 import { DEFAULT_RATING, ratedMatchUpdate, type RatedPlayer } from './glicko';
 import type { Env } from './env';
@@ -206,6 +207,24 @@ export class GameTable extends DurableObject<Env> {
 
   // ---- game lifecycle -----------------------------------------------------
 
+  /** Builds the games-row snapshot shared by startGame's insert and finalizeMatch's
+   *  finish-upsert, so both writes describe the same seats/table_id/rated/format. */
+  private gameRow(gameId: string): GameRow {
+    if (!this.config) throw new Error('gameRow before init');
+    return {
+      id: gameId,
+      tableId: this.config.tableId,
+      format: this.config.format,
+      rated: this.config.rated,
+      seats: this.seats.map((s, i) => ({
+        seat: i,
+        playerId: s?.isBot ? null : (s?.playerId ?? null),
+        handle: s?.handle ?? 'open',
+        isBot: s?.isBot ?? false,
+      })),
+    };
+  }
+
   private async startGame(): Promise<void> {
     if (!this.config) throw new Error('startGame before init');
     this.config.gameId = crypto.randomUUID();
@@ -215,18 +234,7 @@ export class GameTable extends DurableObject<Env> {
     this.broadcast(events);
     const cfg = dbConfig(this.env);
     if (cfg) {
-      const g = {
-        id: this.config.gameId,
-        tableId: this.config.tableId,
-        format: this.config.format,
-        rated: this.config.rated,
-        seats: this.seats.map((s, i) => ({
-          seat: i,
-          playerId: s?.isBot ? null : (s?.playerId ?? null),
-          handle: s?.handle ?? 'open',
-          isBot: s?.isBot ?? false,
-        })),
-      };
+      const g = this.gameRow(this.config.gameId);
       this.ctx.waitUntil(insertGame(cfg, g).catch((err) => console.error('insertGame failed', err)));
     }
     await this.runBots();
@@ -412,7 +420,7 @@ export class GameTable extends DurableObject<Env> {
     if (!this.config) return;
     // Phases fail independently: a transient failure in one write must not
     // skip the others — finalize runs exactly once per match.
-    await finishGame(cfg, gameId, winnerTeam).catch((err) => console.error('finishGame failed', err));
+    await finishGame(cfg, this.gameRow(gameId), winnerTeam).catch((err) => console.error('finishGame failed', err));
     const context = this.config.rated ? 'ranked' : this.seats.some((s) => s?.isBot) ? 'bot' : 'private';
     const results: Promise<void>[] = [];
     for (const i of SEATS) {

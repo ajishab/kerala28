@@ -33,14 +33,17 @@ describe('dbConfig', () => {
 });
 
 describe('PostgREST calls', () => {
-  it('insertGame POSTs the games row with service headers and snake_case columns', async () => {
+  it('insertGame POSTs the games row as an ignore-duplicates upsert with service headers and snake_case columns', async () => {
     let body = '';
     fetchMock
       .get(origin)
       .intercept({
         method: 'POST',
-        path: '/rest/v1/games',
-        headers: (h) => h['apikey'] === 'sk-test' && h['authorization'] === 'Bearer sk-test',
+        path: '/rest/v1/games?on_conflict=id',
+        headers: (h) =>
+          h['apikey'] === 'sk-test' &&
+          h['authorization'] === 'Bearer sk-test' &&
+          h['prefer'] === 'return=minimal,resolution=ignore-duplicates',
         body: (b) => {
           body = String(b);
           return true;
@@ -58,12 +61,28 @@ describe('PostgREST calls', () => {
     expect(JSON.parse(body)).toMatchObject({ id: 'g-1', table_id: 'ABC234', format: 3, rated: true });
   });
 
-  it('finishGame PATCHes winner_team and ended_at', async () => {
+  it('finishGame POSTs the full row as a merge-duplicates upsert so it can land before insertGame', async () => {
+    let body = '';
     fetchMock
       .get(origin)
-      .intercept({ method: 'PATCH', path: '/rest/v1/games?id=eq.g-1' })
-      .reply(204, '');
-    await finishGame(CFG, 'g-1', 1);
+      .intercept({
+        method: 'POST',
+        path: '/rest/v1/games?on_conflict=id',
+        headers: (h) => h['prefer'] === 'return=minimal,resolution=merge-duplicates',
+        body: (b) => {
+          body = String(b);
+          return true;
+        },
+      })
+      .reply(201, '');
+    await finishGame(
+      CFG,
+      { id: 'g-1', tableId: 'ABC234', format: 3, rated: true, seats: [{ seat: 0, playerId: 'p1', handle: 'H', isBot: false }] },
+      1,
+    );
+    const parsed = JSON.parse(body) as { id: string; table_id: string; winner_team: number; ended_at: string };
+    expect(parsed).toMatchObject({ id: 'g-1', table_id: 'ABC234', winner_team: 1 });
+    expect(typeof parsed.ended_at).toBe('string');
   });
 
   it('insertGameEvents POSTs batch rows as an ignore-duplicates upsert', async () => {
@@ -159,12 +178,11 @@ describe('PostgREST calls', () => {
 
   it('rejects ids that could smuggle postgrest filter syntax', async () => {
     await expect(getRating(CFG, 'x,or=(id.eq.1)', 3)).rejects.toThrow(/unsafe id/);
-    await expect(finishGame(CFG, 'g)*(', 0)).rejects.toThrow(/unsafe id/);
     await expect(getProfile(CFG, 'a.b(c)')).rejects.toThrow(/unsafe id/);
   });
 
   it('throws on non-2xx', async () => {
-    fetchMock.get(origin).intercept({ method: 'POST', path: '/rest/v1/games' }).reply(500, 'boom');
+    fetchMock.get(origin).intercept({ method: 'POST', path: '/rest/v1/games?on_conflict=id' }).reply(500, 'boom');
     await expect(
       insertGame(CFG, { id: 'g', tableId: 'T', format: 1, rated: false, seats: [] }),
     ).rejects.toThrow(/games.*500/);

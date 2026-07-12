@@ -9,8 +9,10 @@ const origin = 'https://test-project.supabase.co';
 // (DO writes are fire-and-forget; counts vary with hand count), so do NOT call
 // fetchMock.assertNoPendingInterceptors() in this project — assert on the
 // collected arrays with vi.waitFor instead.
-const gameInserts: string[] = [];
-const gamePatches: string[] = [];
+// games?on_conflict=id receives BOTH the start insert (no winner_team) and the
+// finish upsert (winner_team + ended_at) — order between the two is not guaranteed,
+// so tests distinguish them by body content, not by arrival order.
+const gamePosts: string[] = [];
 const eventBatches: { game_id: string; seq: number }[] = [];
 const recordCalls: Record<string, unknown>[] = [];
 
@@ -19,13 +21,8 @@ beforeAll(() => {
   fetchMock.disableNetConnect();
   fetchMock
     .get(origin)
-    .intercept({ method: 'POST', path: '/rest/v1/games', body: (b) => (gameInserts.push(String(b)), true) })
+    .intercept({ method: 'POST', path: '/rest/v1/games?on_conflict=id', body: (b) => (gamePosts.push(String(b)), true) })
     .reply(201, '')
-    .persist();
-  fetchMock
-    .get(origin)
-    .intercept({ method: 'PATCH', path: /\/rest\/v1\/games\?id=eq\..*/, body: (b) => (gamePatches.push(String(b)), true) })
-    .reply(204, '')
     .persist();
   fetchMock
     .get(origin)
@@ -82,14 +79,23 @@ describe('GameTable -> Postgres persistence', () => {
     await done;
     c.close();
 
-    await vi.waitFor(() => expect(gameInserts.length).toBeGreaterThanOrEqual(1), { timeout: 5000 });
-    const game = JSON.parse(gameInserts[0]!) as { id: string; table_id: string; rated: boolean; seats: unknown[] };
-    expect(game.table_id).toBe('per-a');
-    expect(game.rated).toBe(false);
-    expect(game.seats).toHaveLength(4);
+    // Both the start insert and the finish upsert land at games?on_conflict=id;
+    // distinguish them by whether winner_team is present in the body.
+    await vi.waitFor(() => expect(gamePosts.length).toBeGreaterThanOrEqual(2), { timeout: 5000 });
+    const posts = gamePosts.map(
+      (b) => JSON.parse(b) as { id: string; table_id: string; rated: boolean; seats: unknown[]; winner_team?: number; ended_at?: string },
+    );
+    const start = posts.find((p) => p.winner_team === undefined);
+    const finish = posts.find((p) => p.winner_team !== undefined);
+    expect(start).toBeDefined();
+    expect(start!.table_id).toBe('per-a');
+    expect(start!.rated).toBe(false);
+    expect(start!.seats).toHaveLength(4);
 
-    await vi.waitFor(() => expect(gamePatches.length).toBeGreaterThanOrEqual(1), { timeout: 5000 });
-    expect(JSON.parse(gamePatches[0]!)).toHaveProperty('winner_team');
+    expect(finish).toBeDefined();
+    expect(finish).toHaveProperty('winner_team');
+    expect(typeof finish!.ended_at).toBe('string');
+    const game = start!;
 
     await vi.waitFor(() => expect(recordCalls.length).toBeGreaterThanOrEqual(1), { timeout: 5000 });
     // exactly one human at the table -> exactly one record call, context 'bot'

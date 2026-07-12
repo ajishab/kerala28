@@ -57,21 +57,44 @@ export interface GameRow {
   seats: { seat: number; playerId: string | null; handle: string; isBot: boolean }[];
 }
 
+/** A fast bot match can finish before this insert's round-trip lands, so the
+ *  finish-upsert may beat it to the row — on_conflict + ignore-duplicates makes
+ *  a late arrival a no-op instead of clobbering the already-finished row. */
 export async function insertGame(cfg: DbConfig, g: GameRow): Promise<void> {
-  await rest(cfg, 'POST', 'games', {
-    id: g.id,
-    table_id: g.tableId,
-    format: g.format,
-    rated: g.rated,
-    seats: g.seats,
-  });
+  await rest(
+    cfg,
+    'POST',
+    'games?on_conflict=id',
+    {
+      id: g.id,
+      table_id: g.tableId,
+      format: g.format,
+      rated: g.rated,
+      seats: g.seats,
+    },
+    'return=minimal,resolution=ignore-duplicates',
+  );
 }
 
-export async function finishGame(cfg: DbConfig, gameId: string, winnerTeam: 0 | 1): Promise<void> {
-  await rest(cfg, 'PATCH', `games?id=eq.${safeId(gameId)}`, {
-    winner_team: winnerTeam,
-    ended_at: new Date().toISOString(),
-  });
+/** Ships the full row (not a partial PATCH) so it can land BEFORE insertGame:
+ *  on_conflict + merge-duplicates inserts the finished row outright if absent,
+ *  or updates it in place if insertGame already landed — either order converges. */
+export async function finishGame(cfg: DbConfig, g: GameRow, winnerTeam: 0 | 1): Promise<void> {
+  await rest(
+    cfg,
+    'POST',
+    'games?on_conflict=id',
+    {
+      id: g.id,
+      table_id: g.tableId,
+      format: g.format,
+      rated: g.rated,
+      seats: g.seats,
+      winner_team: winnerTeam,
+      ended_at: new Date().toISOString(),
+    },
+    'return=minimal,resolution=merge-duplicates',
+  );
 }
 
 export async function insertGameEvents(
