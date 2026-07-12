@@ -1,11 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
-/** Local default: Playwright builds the production bundle and serves it with
- *  `vite preview` (which proxies /api — HTTP + WS — to the deployed Worker;
- *  see vite.config.ts preview.proxy). For preview-deploy runs in CI, set
- *  K28_E2E_BASE_URL to the deployed preview URL and no webServer is started.
- *  NOTE: no CI pipeline exists yet — the override is written CI-ready but is
- *  only exercised locally until a later plan stands CI up. */
+/** Local + CI default: Playwright builds the production bundle and serves it
+ *  with `vite preview` (which proxies /api — HTTP + WS — to the DB-less
+ *  STAGING Worker by default; see vite.config.ts). Neither local e2e nor CI
+ *  can ever touch the production Worker or database. Set K28_E2E_BASE_URL to
+ *  drive an already-deployed URL directly (no webServer is started then). */
 const baseURL = process.env.K28_E2E_BASE_URL ?? 'http://127.0.0.1:4173';
 
 export default defineConfig({

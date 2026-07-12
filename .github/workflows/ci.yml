@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# One run per ref. Cancel superseded PR runs; NEVER cancel a main run
+# (it may be mid-deploy).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: typecheck + unit tests + web build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      # pnpm version comes from package.json "packageManager"; cache: true is
+      # action-setup's built-in store cache (supersedes setup-node's).
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      # Root test fans out: engine (incl. the release-blocking redaction
+      # tests), server (workers-pool + db-config suites), web unit tests.
+      - run: pnpm test
+      - run: pnpm --filter @kerala28/web build
+
+  e2e:
+    name: e2e (chromium → staging)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @kerala28/web exec playwright install --with-deps chromium
+      # No K28_E2E_BASE_URL ⇒ Playwright's webServer builds the PWA with
+      # VITE_* blanked and serves it via `vite preview`, whose /api proxy
+      # targets the DB-less STAGING Worker (vite.config.ts default). This
+      # job can never touch the production Worker or database.
+      - run: pnpm --filter @kerala28/web e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: packages/web/test-results/
+          retention-days: 7
+
+  # jobs.<id>.if cannot read the `secrets` context — surface token presence
+  # as a job output so `deploy` skips (and the run stays green) until the
+  # owner creates the token (Owner checklist in the launch plan).
+  check-deploy-secret:
+    runs-on: ubuntu-latest
+    outputs:
+      has-token: ${{ steps.check.outputs.has-token }}
+    steps:
+      - id: check
+        run: echo "has-token=${{ secrets.CLOUDFLARE_API_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: deploy staging + production
+    needs: [test, e2e, check-deploy-secret]
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main' &&
+      needs.check-deploy-secret.outputs.has-token == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      # Staging first (canary with identical code), smoke it, then promote.
+      - run: pnpm run deploy:staging
+      - name: staging smoke (DB-less — writes nothing)
+        run: node scripts/smoke-ws.mjs https://kerala28-server-staging.ajishab.workers.dev
+      - run: pnpm run deploy
+      - name: production health + PWA shell
+        run: |
+          curl -fsS https://kerala28-server.ajishab.workers.dev/health
+          curl -fsS https://kerala28-server.ajishab.workers.dev/ | grep -q '<title>Kerala28</title>'
