@@ -45,6 +45,19 @@ interface StoredSeat {
   everConnected: boolean;
 }
 
+/** Persisted-seat shape across deploys: seats written by a build that
+ *  predates `everConnected` (pre-2026-07-11 abandonment work) lack the field. */
+type LegacyStoredSeat = Omit<StoredSeat, 'everConnected'> & { everConnected?: boolean };
+
+/** Rehydration default for legacy seats: `everConnected ?? true`. A legacy
+ *  seat can only have been persisted mid-game by the previous deploy, so
+ *  assume its human showed up — a mid-flight redeploy must never turn a
+ *  seated human into an abandoner (finalizeMatch samples `!s.everConnected`)
+ *  or block same-seats rematch (`humanGone` uses the same predicate). */
+export function rehydrateSeat(s: LegacyStoredSeat | null): StoredSeat | null {
+  return s === null ? null : { ...s, everConnected: s.everConnected ?? true };
+}
+
 interface Timers {
   turn?: { deadline: number; seat: Seat; seq: number };
   reconnect: Partial<Record<Seat, number>>;
@@ -87,7 +100,7 @@ export class GameTable extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       const stored = await ctx.storage.get(['config', 'seats', 'state', 'seq', 'timers', 'flushedSeq', 'rematchTableId']);
       this.config = (stored.get('config') as TableConfig | undefined) ?? null;
-      this.seats = (stored.get('seats') as (StoredSeat | null)[] | undefined) ?? [null, null, null, null];
+      this.seats = ((stored.get('seats') as (LegacyStoredSeat | null)[] | undefined) ?? [null, null, null, null]).map(rehydrateSeat);
       this.state = (stored.get('state') as GameState | undefined) ?? null;
       this.seq = (stored.get('seq') as number | undefined) ?? 0;
       this.timers = (stored.get('timers') as Timers | undefined) ?? { reconnect: {} };
