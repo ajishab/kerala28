@@ -66,6 +66,12 @@ export function guestHandle(): string {
   return `Guest-${suffix}`;
 }
 
+/** Display-handle rule for the rename endpoint (mirrored client-side in
+ *  packages/web/src/components/HandleChip.tsx — keep in sync): 2-24 chars,
+ *  alphanumeric ends, interior may add spaces/hyphens/underscores. Matches
+ *  guestHandle() output ("Guest-XXXX") and the Profile input's maxLength=24. */
+export const HANDLE_RE = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,22}[A-Za-z0-9]$/;
+
 export type Jwk = JsonWebKey & { kid?: string; alg?: string };
 
 interface SupabaseClaims {

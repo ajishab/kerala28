@@ -1,5 +1,5 @@
 import { ENGINE_VERSION } from '@kerala28/engine';
-import { getJwks, guestHandle, mintToken, verifySupabaseJwt, verifyToken, type Identity } from './auth';
+import { getJwks, guestHandle, HANDLE_RE, mintToken, verifySupabaseJwt, verifyToken, type Identity } from './auth';
 import { dbConfig, getProfile, getRating } from './db';
 import { rateLimit } from './ratelimit';
 import type { Env } from './env';
@@ -72,6 +72,40 @@ export default {
       };
       const token = await mintToken(identity, env.DEV_AUTH_SECRET);
       return Response.json({ token, playerId: identity.playerId, handle: identity.handle });
+    }
+
+    // Second permitted server exception (table-ux-polish plan): the dev-token
+    // handle is baked into the signed payload at mint, so a guest rename must
+    // re-sign. SAME playerId always; handle validated server-side; dev tokens
+    // only (Supabase users rename via auth.updateUser client-side).
+    if (req.method === 'POST' && url.pathname === '/api/guest/rename') {
+      const bearer = req.headers.get('authorization');
+      const token = bearer?.startsWith('Bearer ') ? bearer.slice(7) : null;
+      if (!token || token.split('.').length - 1 !== 1) {
+        return Response.json({ error: 'unauthenticated' }, { status: 401 });
+      }
+      const id = await verifyToken(token, env.DEV_AUTH_SECRET);
+      if (!id) return Response.json({ error: 'unauthenticated' }, { status: 401 });
+      if (!rateLimit(`rename:${id.playerId}`, 5, 60_000)) {
+        return Response.json({ error: 'rate_limited' }, { status: 429 });
+      }
+      let handle: unknown;
+      try {
+        handle = (await req.json<{ handle?: unknown }>()).handle;
+      } catch {
+        return Response.json({ error: 'bad_body' }, { status: 400 });
+      }
+      if (typeof handle !== 'string' || !HANDLE_RE.test(handle)) {
+        return Response.json({ error: 'bad_handle' }, { status: 400 });
+      }
+      const identity: Identity = {
+        playerId: id.playerId, // never changes
+        handle,
+        iat: Date.now(),
+        isAnonymous: id.isAnonymous !== false,
+      };
+      const fresh = await mintToken(identity, env.DEV_AUTH_SECRET);
+      return Response.json({ token: fresh, playerId: identity.playerId, handle });
     }
 
     if (url.pathname.startsWith('/api/tables') || url.pathname.startsWith('/api/queue') || url.pathname === '/api/me') {
