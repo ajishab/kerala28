@@ -2,6 +2,7 @@ import type { Seat } from '@kerala28/engine';
 import { DurableObject } from 'cloudflare:workers';
 import { PROTOCOL_VERSION, type ServerMsg } from './protocol';
 import type { Env } from './env';
+import { BOT_THINK_MS } from './table-do';
 
 interface QueueAttachment {
   playerId: string;
@@ -124,7 +125,7 @@ export class Matchmaker extends DurableObject<Env> {
       const stub = this.env.GAME_TABLE.get(this.env.GAME_TABLE.idFromName(tableId));
       const res = await stub.fetch('https://do/init', {
         method: 'POST',
-        body: JSON.stringify({ tableId, format, rated: true, players: ordered }),
+        body: JSON.stringify({ tableId, format, rated: true, players: ordered, timings: { botMs: BOT_THINK_MS } }),
       });
       if (!res.ok) return; // extraordinarily unlikely (fresh uuid); players stay queued, next scan retries
       players.forEach((p, idx) => {

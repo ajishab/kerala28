@@ -59,7 +59,7 @@ describe('worker API', () => {
   it('private table lifecycle: create, share code, join, fill bots, play to completion', async () => {
     const host = await guest();
     const friend = await guest();
-    const created = await api('/api/tables', host.token, { format: 1 });
+    const created = await api('/api/tables', host.token, { format: 1, timings: { botMs: 0 } });
     expect(created.status).toBe(200);
     const { tableId, seat } = await created.json<{ tableId: string; seat: number }>();
     expect(tableId).toMatch(/^[A-Z2-9]{6}$/);

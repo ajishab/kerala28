@@ -6,6 +6,7 @@ import type { Env } from './env';
 
 export { GameTable } from './table-do';
 export { Matchmaker } from './matchmaker-do';
+import { BOT_THINK_MS } from './table-do';
 
 const TABLE_CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -97,21 +98,31 @@ export default {
         if (!rateLimit(`table:${id.playerId}`, 10, 60_000)) {
           return Response.json({ error: 'rate_limited' }, { status: 429 });
         }
-        let format: unknown;
+        let body: { format?: unknown; timings?: { botMs?: unknown } };
         try {
-          format = (await req.json<{ format?: unknown }>()).format;
+          body = await req.json<{ format?: unknown; timings?: { botMs?: unknown } }>();
         } catch {
           return Response.json({ error: 'bad_body' }, { status: 400 });
         }
+        const format = body.format;
         if (format !== 1 && format !== 3 && format !== 6) {
           return Response.json({ error: 'bad_format' }, { status: 400 });
         }
+        // Bot pacing: default to the production think-delay, but honor a
+        // sane explicit override (0..2000 ms). Cosmetic only — bot moves are
+        // server-authoritative regardless — and the real-route integration
+        // tests rely on botMs: 0 to stay fast.
+        const requestedBotMs = body.timings?.botMs;
+        const botMs =
+          typeof requestedBotMs === 'number' && Number.isInteger(requestedBotMs) && requestedBotMs >= 0 && requestedBotMs <= 2000
+            ? requestedBotMs
+            : BOT_THINK_MS;
         for (let attempt = 0; attempt < 3; attempt++) {
           const code = tableCode();
           const stub = tableStub(env, code);
           const created = await stub.fetch('https://do/init', {
             method: 'POST',
-            body: JSON.stringify({ tableId: code, format, rated: false }),
+            body: JSON.stringify({ tableId: code, format, rated: false, timings: { botMs } }),
           });
           if (created.status === 409) continue; // code collision; retry
           if (!created.ok) return Response.json({ error: 'create_failed' }, { status: 500 });

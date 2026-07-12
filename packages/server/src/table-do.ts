@@ -27,7 +27,7 @@ export interface TableConfig {
   tableId: string;
   format: 1 | 3 | 6;
   rated: boolean;
-  timings: { turnMs: number; reconnectMs: number };
+  timings: { turnMs: number; reconnectMs: number; botMs: number };
   gameId?: string;
 }
 
@@ -72,6 +72,12 @@ interface Attachment {
 const SEATS: readonly Seat[] = [0, 1, 2, 3];
 const DEFAULT_TURN_MS = 45_000;
 const DEFAULT_RECONNECT_MS = 60_000;
+
+/** Production bot think-delay per bot move. The DO default for timings.botMs
+ *  is 0 (instant — every direct-DO test keeps its tight timing windows); the
+ *  worker and matchmaker inject this value at /init, and rematch successors
+ *  inherit it via `timings: cfg.timings` in createSuccessor. */
+export const BOT_THINK_MS = 650;
 const BOT_NAMES: readonly string[] = ['Pathrose', 'Thankachen', 'Kuriakose', 'Thankamma'];
 const EMOTE_INTERVAL_MS = 2_000;
 
@@ -94,6 +100,9 @@ export class GameTable extends DurableObject<Env> {
    *  /init opens the input gate, so without this a second rematch frame
    *  arriving inside that window would create a second successor. */
   private rematchCreate: Promise<string | null> | null = null;
+  /** True while a runBots loop is awaiting its think-delay — prevents a second
+   *  interleaved loop (each would be legal, but pacing would double up). */
+  private botsRunning = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -126,7 +135,7 @@ export class GameTable extends DurableObject<Env> {
       tableId?: unknown;
       format?: unknown;
       rated?: unknown;
-      timings?: { turnMs?: unknown; reconnectMs?: unknown };
+      timings?: { turnMs?: unknown; reconnectMs?: unknown; botMs?: unknown };
       players?: { playerId?: unknown; handle?: unknown; isAnonymous?: unknown; isBot?: unknown }[];
     };
     try {
@@ -163,6 +172,7 @@ export class GameTable extends DurableObject<Env> {
       timings: {
         turnMs: typeof body.timings?.turnMs === 'number' ? body.timings.turnMs : DEFAULT_TURN_MS,
         reconnectMs: typeof body.timings?.reconnectMs === 'number' ? body.timings.reconnectMs : DEFAULT_RECONNECT_MS,
+        botMs: typeof body.timings?.botMs === 'number' ? body.timings.botMs : 0,
       },
     };
     if (body.players) {
@@ -236,16 +246,27 @@ export class GameTable extends DurableObject<Env> {
     return s !== null && s !== undefined && (s.isBot || s.botControlled);
   }
 
-  /** Let bot-driven seats move until it's a human's turn or the match ends. */
+  /** Let bot-driven seats move until it's a human's turn or the match ends.
+   *  timings.botMs > 0 inserts a think-delay BEFORE each bot move so clients
+   *  receive one human-paced `events` frame per move instead of a burst.
+   *  Legacy configs persisted before botMs existed rehydrate without it → 0. */
   private async runBots(): Promise<void> {
-    let guard = 0;
-    while (this.state && this.state.winner === null && this.isBotSeat(this.state.turn)) {
-      if (++guard > 10_000) throw new Error('runBots guard exceeded');
-      const seat = this.state.turn;
-      const legal = legalMoves(this.state, seat);
-      const move = chooseBotMove(viewFor(this.state, seat), legal);
-      const error = await this.applyAndBroadcast(move);
-      if (error) throw new Error(`bot produced illegal move: ${error}`);
+    if (this.botsRunning) return;
+    this.botsRunning = true;
+    try {
+      let guard = 0;
+      const botMs = this.config?.timings.botMs ?? 0;
+      while (this.state && this.state.winner === null && this.isBotSeat(this.state.turn)) {
+        if (++guard > 10_000) throw new Error('runBots guard exceeded');
+        if (botMs > 0) await new Promise((r) => setTimeout(r, botMs));
+        const seat = this.state.turn;
+        const legal = legalMoves(this.state, seat);
+        const move = chooseBotMove(viewFor(this.state, seat), legal);
+        const error = await this.applyAndBroadcast(move);
+        if (error) throw new Error(`bot produced illegal move: ${error}`);
+      }
+    } finally {
+      this.botsRunning = false;
     }
   }
 
