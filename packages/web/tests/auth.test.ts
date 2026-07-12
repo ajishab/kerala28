@@ -1,0 +1,173 @@
+import { describe, expect, it, vi } from 'vitest';
+import { readConfig } from '../src/config';
+import { AuthError, createTokenProvider, GUEST_KEY, type StorageLike, type SupabaseLike } from '../src/auth';
+
+function memStorage(): StorageLike {
+  const m = new Map<string, string>();
+  return {
+    getItem: (k) => m.get(k) ?? null,
+    setItem: (k, v) => void m.set(k, v),
+    removeItem: (k) => void m.delete(k),
+  };
+}
+
+const GUEST_CFG = readConfig({});
+const SB_CFG = readConfig({
+  VITE_SUPABASE_URL: 'https://p.supabase.co',
+  VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_pub_x',
+});
+
+function guestFetch(bodies: Array<{ status: number; body: unknown }>): { fn: typeof fetch; calls: string[] } {
+  const calls: string[] = [];
+  const fn = (async (input: RequestInfo | URL) => {
+    calls.push(String(input));
+    const next = bodies.shift() ?? { status: 500, body: { error: 'exhausted' } };
+    return new Response(JSON.stringify(next.body), { status: next.status });
+  }) as typeof fetch;
+  return { fn, calls };
+}
+
+describe('provider selection is build-env-driven', () => {
+  it('guest when supabase env is absent; loadSupabase is never touched', async () => {
+    const load = vi.fn();
+    const { fn } = guestFetch([{ status: 200, body: { token: 'p.s', playerId: 'id1', handle: 'Guest-AAAA' } }]);
+    const p = createTokenProvider(GUEST_CFG, { fetchFn: fn, storage: memStorage(), loadSupabase: load });
+    expect(p.kind).toBe('guest');
+    await p.getToken();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('supabase when env is present', () => {
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => fakeSupabase().client });
+    expect(p.kind).toBe('supabase');
+    expect(p.upgrade.available).toBe(true);
+  });
+});
+
+describe('guest path', () => {
+  it('mints once, persists under k28.guest.v1, then reuses without network', async () => {
+    const storage = memStorage();
+    const { fn, calls } = guestFetch([{ status: 200, body: { token: 'pay.sig', playerId: 'id1', handle: 'Guest-AAAA' } }]);
+    const p = createTokenProvider(GUEST_CFG, { fetchFn: fn, storage });
+    expect(await p.getToken()).toBe('pay.sig');
+    expect(await p.getToken()).toBe('pay.sig');
+    expect(await p.getToken()).toBe('pay.sig');
+    expect(calls).toEqual(['/api/guest']); // exactly one mint
+    expect(JSON.parse(storage.getItem(GUEST_KEY)!)).toEqual({ token: 'pay.sig', playerId: 'id1', handle: 'Guest-AAAA' });
+    expect(await p.getHandle()).toBe('Guest-AAAA');
+  });
+
+  it('onUnauthorized clears the record and re-mints once (new identity)', async () => {
+    const storage = memStorage();
+    const { fn, calls } = guestFetch([
+      { status: 200, body: { token: 'old.sig', playerId: 'id1', handle: 'Guest-AAAA' } },
+      { status: 200, body: { token: 'new.sig', playerId: 'id2', handle: 'Guest-BBBB' } },
+    ]);
+    const p = createTokenProvider(GUEST_CFG, { fetchFn: fn, storage });
+    await p.getToken();
+    await p.onUnauthorized();
+    expect(await p.getToken()).toBe('new.sig');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('surfaces 429 as AuthError code rate_limited (the socket holds 30 s on it)', async () => {
+    const { fn } = guestFetch([{ status: 429, body: { error: 'rate_limited' } }]);
+    const p = createTokenProvider(GUEST_CFG, { fetchFn: fn, storage: memStorage() });
+    await expect(p.getToken()).rejects.toMatchObject({ code: 'rate_limited' });
+    await expect(p.getToken()).rejects.toBeInstanceOf(AuthError);
+  });
+
+  it('ignores corrupt stored records and re-mints', async () => {
+    const storage = memStorage();
+    storage.setItem(GUEST_KEY, '{not json');
+    const { fn, calls } = guestFetch([{ status: 200, body: { token: 't.s', playerId: 'p', handle: 'Guest-CCCC' } }]);
+    const p = createTokenProvider(GUEST_CFG, { fetchFn: fn, storage });
+    expect(await p.getToken()).toBe('t.s');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('upgrade is unavailable on the guest path', async () => {
+    const { fn } = guestFetch([]);
+    const p = createTokenProvider(GUEST_CFG, { fetchFn: fn, storage: memStorage() });
+    expect(p.upgrade.available).toBe(false);
+    expect((await p.upgrade.withEmail('a@b.c', 'password1')).ok).toBe(false);
+    expect((await p.upgrade.setHandle('X')).ok).toBe(false);
+  });
+});
+
+function fakeSupabase(opts?: { startSignedIn?: boolean }) {
+  let session: { access_token: string; user?: { user_metadata?: Record<string, unknown> } } | null =
+    opts?.startSignedIn ? { access_token: 'jwt.a.1', user: { user_metadata: { handle: 'Ajish' } } } : null;
+  const counters = { getSession: 0, signIn: 0, refresh: 0, updates: [] as unknown[] };
+  const client: SupabaseLike = {
+    auth: {
+      getSession: async () => {
+        counters.getSession += 1;
+        return { data: { session } };
+      },
+      signInAnonymously: async () => {
+        counters.signIn += 1;
+        session = { access_token: `jwt.a.${counters.signIn}`, user: { user_metadata: {} } };
+        return { data: { session }, error: null };
+      },
+      refreshSession: async () => {
+        counters.refresh += 1;
+        if (session) session = { ...session, access_token: `jwt.r.${counters.refresh}` };
+        return { data: { session }, error: session ? null : { message: 'no session' } };
+      },
+      updateUser: async (attrs) => {
+        counters.updates.push(attrs);
+        return { error: null };
+      },
+    },
+  };
+  return { client, counters };
+}
+
+describe('supabase path', () => {
+  it('signs in anonymously when no session exists, then reuses the session', async () => {
+    const { client, counters } = fakeSupabase();
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => client });
+    expect(await p.getToken()).toBe('jwt.a.1');
+    expect(await p.getToken()).toBe('jwt.a.1');
+    expect(counters.signIn).toBe(1); // one anonymous identity, not one per call
+  });
+
+  it('lazy-loads the SDK exactly once', async () => {
+    const { client } = fakeSupabase();
+    const load = vi.fn(async () => client);
+    const p = createTokenProvider(SB_CFG, { loadSupabase: load });
+    expect(load).not.toHaveBeenCalled(); // nothing at construction
+    await p.getToken();
+    await p.getToken();
+    await p.getHandle();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('onUnauthorized refreshes the session; falls back to a fresh anonymous sign-in', async () => {
+    const withSession = fakeSupabase({ startSignedIn: true });
+    const p1 = createTokenProvider(SB_CFG, { loadSupabase: async () => withSession.client });
+    await p1.onUnauthorized();
+    expect(withSession.counters.refresh).toBe(1);
+    expect(withSession.counters.signIn).toBe(0);
+
+    const noSession = fakeSupabase();
+    const p2 = createTokenProvider(SB_CFG, { loadSupabase: async () => noSession.client });
+    await p2.onUnauthorized(); // refresh fails (no session) → anonymous sign-in
+    expect(noSession.counters.signIn).toBe(1);
+  });
+
+  it('getHandle reads user_metadata.handle', async () => {
+    const { client } = fakeSupabase({ startSignedIn: true });
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => client });
+    expect(await p.getHandle()).toBe('Ajish');
+  });
+
+  it('upgrade seam: withEmail and setHandle call updateUser (sub is preserved by Supabase)', async () => {
+    const { client, counters } = fakeSupabase({ startSignedIn: true });
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => client });
+    expect((await p.upgrade.withEmail('a@b.c', 'password1')).ok).toBe(true);
+    expect((await p.upgrade.setHandle('NewName')).ok).toBe(true);
+    expect(counters.updates).toEqual([{ email: 'a@b.c', password: 'password1' }, { data: { handle: 'NewName' } }]);
+  });
+});
