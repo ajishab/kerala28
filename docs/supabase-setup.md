@@ -1,5 +1,12 @@
 # Supabase provisioning (one-time, manual)
 
+> **Status (2026-07-11): PROVISIONED.** Project `kerala28` exists — ref
+> `ltpsgndxoyqoojrrqmer`, region `ap-south-1`, URL
+> `https://ltpsgndxoyqoojrrqmer.supabase.co`. The schema migration is applied
+> (as `init_kerala28_schema`) and the RLS/rpc lockdown is live-verified (anon
+> write rpc -> 401, anon reads -> empty sets). Remaining manual steps: enable
+> anonymous sign-ins (step 2) and copy the secret key into the Worker (step 4).
+
 Kerala28 uses one free-tier Supabase project for auth (anonymous guests +
 account upgrade) and Postgres (games, event logs, records, ratings).
 These steps need the project owner (dashboard access); the code side is
