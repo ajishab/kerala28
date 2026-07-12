@@ -60,9 +60,17 @@ export default defineConfig({
         // /auth/v1/signup) and polluted auth.users with throwaway
         // identities — the identity path is orthogonal to every UI flow
         // this suite covers.
-        command: 'VITE_API_URL= VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= pnpm build && pnpm preview',
+        // --host 127.0.0.1 --strictPort: on Linux CI runners `vite preview`'s
+        // default `localhost` bind can resolve to ::1 only, while the
+        // readiness probe below dials IPv4 — the first CI run timed out
+        // exactly this way (webServer up, probe never connected). Pin both
+        // sides to the same address family.
+        command:
+          'VITE_API_URL= VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= pnpm build && pnpm preview --host 127.0.0.1 --port 4173 --strictPort',
         url: 'http://127.0.0.1:4173/',
         reuseExistingServer: process.env.CI === undefined,
         timeout: 180_000,
+        stdout: 'pipe',
+        stderr: 'pipe',
       },
 });
