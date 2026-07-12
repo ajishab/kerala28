@@ -5,7 +5,7 @@ import type { SeatInfo, ServerMsg } from '../../src/protocol';
  *  tests. Defaults: seat 0 = "You", bidding just opened, dealer 3. */
 
 export function mkSeats(overrides: Partial<SeatInfo>[] = []): SeatInfo[] {
-  const handles = ['You', 'Thankachen', 'Kuriakose', 'Thankama'] as const;
+  const handles = ['You', 'Thankachen', 'Kuriakose', 'Thankamma'] as const;
   return ([0, 1, 2, 3] as const).map((seat) => ({
     seat,
     handle: handles[seat],

@@ -13,7 +13,7 @@ const SEATS: SeatInfo[] = [
   { seat: 0, handle: 'You', occupied: true, connected: true, isBot: false, botControlled: false },
   { seat: 1, handle: 'Thankachen', occupied: true, connected: true, isBot: true, botControlled: false },
   { seat: 2, handle: 'Kuriakose', occupied: true, connected: true, isBot: true, botControlled: false },
-  { seat: 3, handle: 'Thankama', occupied: true, connected: true, isBot: true, botControlled: false },
+  { seat: 3, handle: 'Thankamma', occupied: true, connected: true, isBot: true, botControlled: false },
 ];
 
 function view(over: Partial<SeatView>): SeatView {

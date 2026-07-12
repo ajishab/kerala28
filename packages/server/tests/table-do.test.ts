@@ -150,7 +150,7 @@ describe('GameTable init with bot placeholder entries', () => {
           { playerId: 'p1', handle: 'P1' },
           { playerId: 'p2', handle: 'P2' },
           { isBot: true, handle: 'Kuriakose' },
-          { isBot: true, handle: 'Thankama' },
+          { isBot: true, handle: 'Thankamma' },
         ],
       }),
     });
@@ -159,7 +159,7 @@ describe('GameTable init with bot placeholder entries', () => {
     expect(seats?.[0]?.playerId).toBe('p1');
     expect(seats?.[1]?.playerId).toBe('p2');
     expect(seats?.[2]).toMatchObject({ playerId: null, isBot: true, handle: 'Kuriakose' });
-    expect(seats?.[3]).toMatchObject({ playerId: null, isBot: true, handle: 'Thankama' });
+    expect(seats?.[3]).toMatchObject({ playerId: null, isBot: true, handle: 'Thankamma' });
     const state = await runInDurableObject(stub, (_i, s) => s.storage.get<GameState>('state'));
     expect(state?.phase).toBe('bidding');
   });
@@ -176,7 +176,7 @@ describe('GameTable init with bot placeholder entries', () => {
           { playerId: 'p1', handle: 'P1' },
           { playerId: 'p2', handle: 'P2' },
           { isBot: true },
-          { isBot: true, handle: 'Thankama' },
+          { isBot: true, handle: 'Thankamma' },
         ],
       }),
     });
@@ -192,7 +192,7 @@ describe('GameTable init with bot placeholder entries', () => {
           { playerId: 'p1', handle: 'A' },
           { playerId: 'p1', handle: 'B' },
           { isBot: true, handle: 'Kuriakose' },
-          { isBot: true, handle: 'Thankama' },
+          { isBot: true, handle: 'Thankamma' },
         ],
       }),
     });
@@ -338,7 +338,7 @@ describe('GameTable same-seats rematch', () => {
           { playerId: 'p1', handle: 'P1' },
           { playerId: 'ghost', handle: 'Ghost' },
           { isBot: true, handle: 'Kuriakose' },
-          { isBot: true, handle: 'Thankama' },
+          { isBot: true, handle: 'Thankamma' },
         ],
       }),
     });
