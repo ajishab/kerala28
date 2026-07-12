@@ -27,11 +27,15 @@ const lastTrick: TrickRecord = {
   points: 5,
 };
 
-function mount(cues: Cue[], last: TrickRecord | null = null) {
+/** A trick_won cue with its own trick record attached, exactly as the
+ *  tableStore reducer creates it (Cue.trick, set once at cue creation). */
+function trickWonCue(id: number, seat: 0 | 1 | 2 | 3, points: number, trick: TrickRecord | undefined): Cue {
+  return { id, event: { type: 'trick_won', seat, points }, trick };
+}
+
+function mount(cues: Cue[]) {
   const onCueDone = vi.fn();
-  const r = render(
-    <TrickArea self={0} trick={[]} lastTrick={last} cues={cues} seats={seats} onCueDone={onCueDone} />,
-  );
+  const r = render(<TrickArea self={0} trick={[]} cues={cues} seats={seats} onCueDone={onCueDone} />);
   return { ...r, onCueDone };
 }
 
@@ -62,11 +66,11 @@ describe('ordinary and silent cues', () => {
 });
 
 describe('trick_won hold — the held-trick render buffer', () => {
-  const cue: Cue = { id: 3, event: { type: 'trick_won', seat: 2, points: 5 } };
+  const cue: Cue = trickWonCue(3, 2, 5, lastTrick);
 
-  it('paints lastTrick (snapshot trick is already empty), rings the winner, dims the rest', () => {
+  it('paints the trick record attached to the cue (snapshot trick is already empty), rings the winner, dims the rest', () => {
     vi.useFakeTimers();
-    const { container } = mount([cue], lastTrick);
+    const { container } = mount([cue]);
     expect(container.querySelectorAll('.trick-card')).toHaveLength(4);
     expect(container.querySelector('.trick-card.won .card')?.getAttribute('aria-label')).toBe('A♥');
     expect(container.querySelectorAll('.trick-card.spent')).toHaveLength(3);
@@ -75,7 +79,7 @@ describe('trick_won hold — the held-trick render buffer', () => {
 
   it('holds TRICK_HOLD_MS, sweeps toward the winner for SWEEP_MS, then dismisses', () => {
     vi.useFakeTimers();
-    const { container, onCueDone } = mount([cue], lastTrick);
+    const { container, onCueDone } = mount([cue]);
     act(() => {
       vi.advanceTimersByTime(TRICK_HOLD_MS - 10);
     });
@@ -93,18 +97,53 @@ describe('trick_won hold — the held-trick render buffer', () => {
 
   it('tap-to-skip: a click during the hold dismisses immediately', () => {
     vi.useFakeTimers();
-    const { container, onCueDone } = mount([cue], lastTrick);
+    const { container, onCueDone } = mount([cue]);
     act(() => (container.querySelector('.trick-area') as HTMLElement).click());
     expect(onCueDone).toHaveBeenCalledWith(3);
   });
 
-  it('without a lastTrick (reload mid-burst) it degrades to the plain CUE_MS banner', () => {
+  it('without a trick record attached (reload mid-burst) it degrades to the plain CUE_MS banner', () => {
     vi.useFakeTimers();
-    const { onCueDone } = mount([cue], null);
+    const noData = trickWonCue(3, 2, 5, undefined);
+    const { onCueDone } = mount([noData]);
     act(() => {
       vi.advanceTimersByTime(CUE_MS + 10);
     });
     expect(onCueDone).toHaveBeenCalledWith(3);
+  });
+
+  it('regression: a SECOND queued trick_won cue does not bleed its cards/winner into the FIRST cue while the first is still current (the finding this closes)', () => {
+    vi.useFakeTimers();
+    const trick1: TrickRecord = lastTrick; // winner seat 2, A♥ on top
+    const trick2: TrickRecord = {
+      plays: [
+        { seat: 0, card: '9C' },
+        { seat: 1, card: 'KC' },
+        { seat: 2, card: '8C' },
+        { seat: 3, card: 'QC' },
+      ],
+      winner: 3, // a DIFFERENT winner/cards than trick1
+      points: 3,
+    };
+    const cue1 = trickWonCue(10, 2, 5, trick1);
+    const cue2 = trickWonCue(11, 3, 3, trick2);
+    // Both cues are already queued (as they would be once the reducer has
+    // processed a burst carrying two completed tricks) while cue1 is current.
+    const { container, rerender } = mount([cue1, cue2]);
+    expect(container.querySelector('.trick-card.won .card')?.getAttribute('aria-label')).toBe('A♥');
+    expect(screen.getByRole('status').textContent).toContain('takes the trick (+5)');
+
+    // Re-render with the SAME cue1 still current (identity/id unchanged) —
+    // simulates more frames landing (and lastTrick moving on) while cue1's
+    // own hold has not yet elapsed. The painted trick must not change.
+    act(() => {
+      vi.advanceTimersByTime(TRICK_HOLD_MS - 100);
+    });
+    rerender(
+      <TrickArea self={0} trick={[]} cues={[cue1, cue2, trickWonCue(12, 1, 2, trick2)]} seats={seats} onCueDone={() => {}} />,
+    );
+    expect(container.querySelector('.trick-card.won .card')?.getAttribute('aria-label')).toBe('A♥');
+    expect(screen.getByRole('status').textContent).toContain('takes the trick (+5)');
   });
 });
 

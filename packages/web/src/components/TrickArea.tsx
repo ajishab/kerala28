@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { cardLabel, SUIT_COLOR, SUIT_GLYPH } from '../cards';
 import type { SeatInfo } from '../protocol';
 import { posFor } from '../seats';
-import type { Cue, TrickRecord } from '../tableStore';
+import type { Cue } from '../tableStore';
 import { Card } from './Card';
 
 /** Table-moment pacing constants — the single home for these numbers.
@@ -58,11 +58,6 @@ export function cueHoldMs(e: GameEvent): number {
 export interface TrickAreaProps {
   self: Seat;
   trick: SeatView['trick'];
-  /** Held-trick render buffer (reducer L7): painted INSTEAD of `trick` while
-   *  the head cue is that trick's trick_won — the snapshot has already moved
-   *  past this moment (view.trick is []). Presentation only; the snapshot is
-   *  applied instantly regardless. */
-  lastTrick: TrickRecord | null;
   cues: Cue[];
   seats: SeatInfo[] | null;
   onCueDone(id: number): void;
@@ -72,8 +67,12 @@ export interface TrickAreaProps {
  *  One cue at a time, in order, auto-dismissed after cueHoldMs; tapping
  *  fast-forwards. hand_scored cues are left alone — HandResult dismisses them.
  *  trick_won: hold the completed trick (winner ringed, rest dimmed), then
- *  sweep toward the winner. trump_revealed manual: the lamp-flare banner. */
-export function TrickArea({ self, trick, lastTrick, cues, seats, onCueDone }: TrickAreaProps) {
+ *  sweep toward the winner. trump_revealed manual: the lamp-flare banner.
+ *  The held trick's cards come from `current.trick` — a snapshot the reducer
+ *  attaches to THAT cue at creation time — never from a scalar "last trick"
+ *  field, which a later trick_won could overwrite while this cue is still
+ *  queued (bot bursts can queue several trick_won cues back to back). */
+export function TrickArea({ self, trick, cues, seats, onCueDone }: TrickAreaProps) {
   const current = cues[0] ?? null;
   const [sweeping, setSweeping] = useState(false);
 
@@ -82,7 +81,7 @@ export function TrickArea({ self, trick, lastTrick, cues, seats, onCueDone }: Tr
     if (current === null) return;
     const e = current.event;
     if (e.type === 'hand_scored') return; // overlay-owned
-    if (e.type === 'trick_won' && lastTrick !== null) {
+    if (e.type === 'trick_won' && current.trick !== undefined) {
       const sweepT = setTimeout(() => setSweeping(true), TRICK_HOLD_MS);
       const doneT = setTimeout(() => onCueDone(current.id), TRICK_HOLD_MS + SWEEP_MS);
       return () => {
@@ -95,16 +94,16 @@ export function TrickArea({ self, trick, lastTrick, cues, seats, onCueDone }: Tr
       onCueDone(current.id); // silent cue — fast-forward immediately
       return;
     }
-    // Degraded trick_won (no lastTrick after a mid-burst reload): there are no
+    // Degraded trick_won (no trick data attached to this cue): there are no
     // held cards to read, so the banner gets only the ordinary CUE_MS.
     const holdMs = e.type === 'trick_won' ? CUE_MS : cueHoldMs(e);
     const t = setTimeout(() => onCueDone(current.id), holdMs);
     return () => clearTimeout(t);
-  }, [current?.id]); // invariant: lastTrick is set by the SAME reducer fold that enqueues its trick_won cue and cannot change identity while that cue is current — so re-arming only on cue id is sound (see tableStore law L7 tests)
+  }, [current?.id]); // sound: current.trick is immutable for a given cue id (attached once, at creation) — re-arming only on cue id is safe (see tableStore L7 tests)
 
   const nameOf = (s: Seat): string =>
     s === self ? 'You' : (seats?.find((x) => x.seat === s)?.handle ?? `Seat ${s}`);
-  const held = current !== null && current.event.type === 'trick_won' && lastTrick !== null ? lastTrick : null;
+  const held = current !== null && current.event.type === 'trick_won' && current.trick !== undefined ? current.trick : null;
   const reveal =
     current !== null && current.event.type === 'trump_revealed' && !current.event.auto ? current.event : null;
   const shown = held !== null ? held.plays : trick;

@@ -49,6 +49,66 @@ describe('L7 — trick record accumulation', () => {
     expect(s.history.hands[0]!.result.hand).toBe(4); // oldest dropped
   });
 
+  it('each trick_won cue snapshots its OWN trick record — a second trick completing later does not mutate an earlier, still-queued cue (closes the TrickArea render race)', () => {
+    let s = boot();
+    // Trick 1 completes.
+    s = frame(s, [play(0, 'JH'), play(1, '9H'), play(2, 'AH'), play(3, '7H'), won(2, 5)]);
+    const cueForTrick1 = s.cues.find((c) => c.event.type === 'trick_won');
+    expect(cueForTrick1?.trick).toEqual({
+      plays: [{ seat: 0, card: 'JH' }, { seat: 1, card: '9H' }, { seat: 2, card: 'AH' }, { seat: 3, card: '7H' }],
+      winner: 2,
+      points: 5,
+    });
+    // Trick 1's cue has NOT been dismissed yet — it is still sitting in
+    // s.cues (as it would be while TrickArea is still holding it, e.g.
+    // behind a backlog of other cues, or simply mid-hold). A second trick
+    // now completes before that cue is dismissed.
+    s = frame(s, [play(2, '9C'), play(3, 'KC'), play(0, '8C'), play(1, 'QC'), won(3, 3)]);
+    // The scalar bookkeeping field has moved on, as documented...
+    expect(s.lastTrick).toEqual({
+      plays: [{ seat: 2, card: '9C' }, { seat: 3, card: 'KC' }, { seat: 0, card: '8C' }, { seat: 1, card: 'QC' }],
+      winner: 3,
+      points: 3,
+    });
+    // ...but the FIRST cue's own attached trick record is untouched: same
+    // object, same winner/cards as when it was created.
+    const stillCueForTrick1 = s.cues.find((c) => c.id === cueForTrick1!.id);
+    expect(stillCueForTrick1?.trick).toBe(cueForTrick1!.trick);
+    expect(stillCueForTrick1?.trick?.winner).toBe(2);
+  });
+
+  it('a burst frame with two tricks_won attaches the right record to each cue, even in one frame', () => {
+    let s = boot();
+    s = frame(s, [
+      play(0, 'JH'),
+      play(1, '9H'),
+      play(2, 'AH'),
+      play(3, '7H'),
+      won(2, 5),
+      play(2, '9C'),
+      play(3, 'KC'),
+      play(0, '8C'),
+      play(1, 'QC'),
+      won(3, 3),
+    ]);
+    const trickCues = s.cues.filter((c) => c.event.type === 'trick_won');
+    expect(trickCues).toHaveLength(2);
+    expect(trickCues[0]!.trick!.winner).toBe(2);
+    expect(trickCues[0]!.trick!.plays).toEqual([
+      { seat: 0, card: 'JH' },
+      { seat: 1, card: '9H' },
+      { seat: 2, card: 'AH' },
+      { seat: 3, card: '7H' },
+    ]);
+    expect(trickCues[1]!.trick!.winner).toBe(3);
+    expect(trickCues[1]!.trick!.plays).toEqual([
+      { seat: 2, card: '9C' },
+      { seat: 3, card: 'KC' },
+      { seat: 0, card: '8C' },
+      { seat: 1, card: 'QC' },
+    ]);
+  });
+
   it('a state resync reseeds trickPlays from view.trick and preserves the in-session history', () => {
     let s = boot();
     s = frame(s, [play(0, 'JH'), play(1, '9H'), play(2, 'AH'), play(3, '7H'), won(2, 5)]);

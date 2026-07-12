@@ -33,6 +33,14 @@ export interface HandRecord {
 export interface Cue {
   id: number;
   event: GameEvent;
+  /** For a `trick_won` event only: the TrickRecord snapshotted onto THIS cue
+   *  at the moment it was created (same reducer fold that builds it for
+   *  `history.tricks`). Immutable for the cue's lifetime — painting a held
+   *  trick must read this, never the scalar `TableUiState.lastTrick` field,
+   *  which is overwritten by every later trick_won regardless of whether an
+   *  earlier trick's cue has been dismissed yet (bot bursts routinely queue
+   *  several trick_won cues before the first one's hold finishes). */
+  trick?: TrickRecord;
 }
 
 export interface EmoteCue {
@@ -59,10 +67,13 @@ export interface TableUiState {
   cues: Cue[];
   emotes: EmoteCue[];
   /** L7 derived presentation state — accumulated BESIDE the snapshot, never
-   *  instead of it. trickPlays: the trick in progress; lastTrick: the
-   *  held-trick render buffer TrickArea paints during the trick_won hold;
-   *  history: the in-session record the HistorySheet shows ("since you
-   *  joined" — a reload starts it fresh; the welcome snapshot has no backlog). */
+   *  instead of it. trickPlays: the trick in progress; lastTrick: the most
+   *  recently completed trick (bookkeeping only — TrickArea does NOT read
+   *  this for rendering; see `Cue.trick`, which snapshots the record onto
+   *  the owning cue so a later trick_won can never overwrite what an
+   *  earlier, still-queued trick_won cue paints); history: the in-session
+   *  record the HistorySheet shows ("since you joined" — a reload starts it
+   *  fresh; the welcome snapshot has no backlog). */
   trickPlays: { seat: Seat; card: CardId }[];
   lastTrick: TrickRecord | null;
   history: { hands: HandRecord[]; tricks: TrickRecord[] };
@@ -168,29 +179,40 @@ function applyMsg(s: TableUiState, msg: ServerMsg, at: number): TableUiState {
       };
     case 'events': {
       let nextId = s.nextId;
-      const added: Cue[] = msg.events.map((event) => ({ id: nextId++, event }));
-      const cues = [...s.cues, ...added].slice(-MAX_CUES); // L3: bounded, drop-oldest
       // L7: derived history — never touches view/seats/legal (still replaced
-      // wholesale below). Processed in event order so a bot-burst frame
-      // carrying [played, trick_won, hand_scored] lands correctly.
+      // wholesale below). A SINGLE fold in event order (not two passes) so a
+      // bot-burst frame carrying several tricks — e.g.
+      // [played, trick_won, played, played, played, trick_won] — attaches
+      // each trick_won's OWN record to its OWN cue as it's created. That
+      // record then travels immutably with the cue; it is never read back
+      // off a scalar field that a later trick in the same or a subsequent
+      // frame could overwrite while the earlier cue is still queued.
       let trickPlays = s.trickPlays;
       let lastTrick = s.lastTrick;
       let history = s.history;
-      for (const e of msg.events) {
-        if (e.type === 'played') {
-          trickPlays = [...trickPlays, { seat: e.seat, card: e.card }];
-        } else if (e.type === 'trick_won') {
-          lastTrick = { plays: trickPlays, winner: e.seat, points: e.points };
-          history = { ...history, tricks: [...history.tricks, lastTrick] };
+      const added: Cue[] = [];
+      for (const event of msg.events) {
+        if (event.type === 'played') {
+          trickPlays = [...trickPlays, { seat: event.seat, card: event.card }];
+          added.push({ id: nextId++, event });
+        } else if (event.type === 'trick_won') {
+          const trick: TrickRecord = { plays: trickPlays, winner: event.seat, points: event.points };
+          lastTrick = trick;
+          history = { ...history, tricks: [...history.tricks, trick] };
           trickPlays = [];
-        } else if (e.type === 'hand_scored') {
+          added.push({ id: nextId++, event, trick });
+        } else if (event.type === 'hand_scored') {
           history = {
-            hands: [...history.hands, { result: e.result, tricks: history.tricks }].slice(-MAX_HISTORY_HANDS),
+            hands: [...history.hands, { result: event.result, tricks: history.tricks }].slice(-MAX_HISTORY_HANDS),
             tricks: [],
           };
           trickPlays = [];
+          added.push({ id: nextId++, event });
+        } else {
+          added.push({ id: nextId++, event });
         }
       }
+      const cues = [...s.cues, ...added].slice(-MAX_CUES); // L3: bounded, drop-oldest
       return {
         ...s,
         protocolSkew,
