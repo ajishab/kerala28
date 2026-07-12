@@ -1,0 +1,32 @@
+import { expect, test } from '@playwright/test';
+import { startBotGame } from './helpers';
+
+async function noHorizontalScroll(page: import('@playwright/test').Page): Promise<boolean> {
+  return page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+}
+
+/** Every visible interactive control ≥40px on its short side, EXCEPT card
+ *  faces: the fan overlaps by design and a card's exposed strip is full
+ *  card height (74px) — the audit would mis-measure the overlap. */
+async function auditTapTargets(page: import('@playwright/test').Page): Promise<string[]> {
+  const boxes = await page.locator('button:visible:not(.card-face)').evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { label: el.getAttribute('aria-label') ?? el.textContent?.trim() ?? '<unnamed>', w: r.width, h: r.height };
+    }),
+  );
+  return boxes.filter((b) => Math.min(b.w, b.h) < 40).map((b) => `${b.label} (${Math.round(b.w)}x${Math.round(b.h)})`);
+}
+
+test('375x667: no horizontal scroll and comfortable tap targets on Home and at the table', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await page.goto('/');
+  expect(await noHorizontalScroll(page)).toBe(true);
+  expect(await auditTapTargets(page)).toEqual([]);
+  await startBotGame(page);
+  expect(await noHorizontalScroll(page)).toBe(true);
+  expect(await auditTapTargets(page)).toEqual([]);
+  await ctx.close();
+});

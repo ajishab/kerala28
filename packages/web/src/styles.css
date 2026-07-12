@@ -49,6 +49,7 @@ h1, h2 { margin: 0.2em 0; }
 .btn.accent { background: var(--glow); color: var(--accent-ink); font-weight: 700; }
 .btn.ghost { background: transparent; border-color: transparent; text-decoration: underline; }
 .btn.big { font-size: 1.3rem; padding: 16px; }
+.profile-chip { min-height: 44px; padding: 8px 14px; }
 
 /* ===== home ===== */
 .home-header { display: flex; justify-content: space-between; align-items: center; }
