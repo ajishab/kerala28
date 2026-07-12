@@ -7,8 +7,13 @@ import { gateStore, updateStore } from '../src/sw-register';
 // The real Table controller joins tables and opens sockets on mount; these
 // tests are about App's OWN gate wiring, so stub the screen. The real
 // <Table/>'s gate publishing is covered by tests/update-gate.test.tsx.
+// TableView is also stubbed here (Task 12): the '#/how' route renders
+// HowToPlay, which imports TableView from this same module to replay the
+// tutorial through the real table UI — that behavior is covered by
+// tests/how-to-play.test.tsx against the unmocked module.
 vi.mock('../src/screens/Table', () => ({
   Table: () => <div data-testid="table-stub" />,
+  TableView: () => <div data-testid="tableview-stub" />,
 }));
 
 const goto = (hash: string): void => {

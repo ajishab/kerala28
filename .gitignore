@@ -3,3 +3,4 @@ dist/
 .claude/scheduled_tasks.lock
 .dev.vars
 .wrangler/
+.env.local
