@@ -1,0 +1,165 @@
+import type { GameEvent, Move, Seat, SeatView } from '@kerala28/engine';
+import { PROTOCOL_VERSION, type SeatInfo, type ServerMsg } from './protocol';
+
+/** The correctness core: one pure reducer. Laws L1–L6 (see tests) keep every
+ *  realtime failure mode — zombie sockets, missed frames, rejected moves,
+ *  version skew — from corrupting what the player sees. The server snapshot
+ *  is the ONLY source of game truth; events feed the cue queue and nothing
+ *  else. */
+
+export const MAX_CUES = 20;
+export const RECONNECT_PILL_DELAY_MS = 1_500;
+
+export interface Cue {
+  id: number;
+  event: GameEvent;
+}
+
+export interface ToastItem {
+  id: number;
+  code: string;
+}
+
+export type ConnPhase = 'connecting' | 'open' | 'reconnecting' | 'replaced' | 'closed';
+
+export interface TableUiState {
+  epoch: number;
+  conn: ConnPhase;
+  reconnectingSince: number | null;
+  view: SeatView | null;
+  seats: SeatInfo[] | null;
+  legal: Move[];
+  pending: Move | null;
+  cues: Cue[];
+  toasts: ToastItem[];
+  turnAnchor: { seat: Seat; at: number } | null;
+  protocolSkew: boolean;
+  nextId: number;
+}
+
+export const initialTableState: TableUiState = {
+  epoch: 0,
+  conn: 'connecting',
+  reconnectingSince: null,
+  view: null,
+  seats: null,
+  legal: [],
+  pending: null,
+  cues: [],
+  toasts: [],
+  turnAnchor: null,
+  protocolSkew: false,
+  nextId: 1,
+};
+
+export type TableInput =
+  | { kind: 'msg'; epoch: number; at: number; msg: ServerMsg }
+  | { kind: 'conn'; epoch: number; at: number; status: 'connecting' | 'open' | 'reconnecting' | 'replaced' | 'closed' }
+  | { kind: 'moveSent'; move: Move }
+  | { kind: 'cueDone'; id: number }
+  | { kind: 'toastExpired'; id: number };
+
+export function reduceTable(s: TableUiState, input: TableInput): TableUiState {
+  switch (input.kind) {
+    case 'conn': {
+      if (input.epoch < s.epoch) return s; // L1: stale socket
+      const epoch = Math.max(s.epoch, input.epoch);
+      switch (input.status) {
+        case 'open':
+          // L4: anything in flight on the previous socket is gone; the welcome
+          // snapshot that follows this status is the truth.
+          return { ...s, epoch, conn: 'open', reconnectingSince: null, pending: null };
+        case 'reconnecting':
+          return {
+            ...s,
+            epoch,
+            conn: 'reconnecting',
+            pending: null,
+            reconnectingSince: s.conn === 'reconnecting' ? s.reconnectingSince : input.at,
+          };
+        case 'connecting':
+          // Retry attempts keep the table rendered (G3); only a first-ever
+          // connect shows the joining state.
+          return { ...s, epoch, conn: s.view === null && s.conn !== 'reconnecting' ? 'connecting' : s.conn };
+        case 'replaced':
+          return { ...s, epoch, conn: 'replaced', reconnectingSince: null, pending: null };
+        case 'closed':
+          return { ...s, epoch, conn: 'closed' };
+      }
+      return s; // unreachable — exhaustive above
+    }
+    case 'msg': {
+      if (input.epoch < s.epoch) return s; // L1
+      const base = input.epoch > s.epoch ? { ...s, epoch: input.epoch } : s;
+      return applyMsg(base, input.msg, input.at);
+    }
+    case 'moveSent':
+      return { ...s, pending: input.move };
+    case 'cueDone':
+      return { ...s, cues: s.cues.filter((c) => c.id !== input.id) };
+    case 'toastExpired':
+      return { ...s, toasts: s.toasts.filter((t) => t.id !== input.id) };
+  }
+}
+
+function applyMsg(s: TableUiState, msg: ServerMsg, at: number): TableUiState {
+  const protocolSkew = msg.v !== PROTOCOL_VERSION ? true : s.protocolSkew; // L6: latch
+  switch (msg.type) {
+    case 'state':
+      return {
+        ...s,
+        protocolSkew,
+        view: msg.view,
+        seats: msg.seats,
+        legal: msg.legal, // L2: replaced wholesale
+        pending: null, // L4
+        turnAnchor: nextAnchor(s, msg.view, at),
+      };
+    case 'events': {
+      let nextId = s.nextId;
+      const added: Cue[] = msg.events.map((event) => ({ id: nextId++, event }));
+      const cues = [...s.cues, ...added].slice(-MAX_CUES); // L3: bounded, drop-oldest
+      return {
+        ...s,
+        protocolSkew,
+        view: msg.view,
+        seats: msg.seats,
+        legal: msg.legal,
+        pending: null,
+        cues,
+        nextId,
+        turnAnchor: nextAnchor(s, msg.view, at),
+      };
+    }
+    case 'seats':
+      return { ...s, protocolSkew, seats: msg.seats };
+    case 'error':
+      // L4: the move did NOT apply — no new snapshot came, so `legal` is
+      // still accurate. Free the hand and toast the code.
+      return {
+        ...s,
+        protocolSkew,
+        pending: null,
+        toasts: [...s.toasts, { id: s.nextId, code: msg.code }],
+        nextId: s.nextId + 1,
+      };
+    case 'pong':
+      return protocolSkew === s.protocolSkew ? s : { ...s, protocolSkew };
+    case 'matched':
+      return s; // queue-only frame; ignore on a table socket
+  }
+}
+
+/** L5: reset the anchor only when the turn "moment" changes. A resync of the
+ *  same moment keeps the anchor so reconnects don't restart the countdown. */
+function nextAnchor(s: TableUiState, view: SeatView, at: number): { seat: Seat; at: number } | null {
+  if (view.phase === 'match_complete') return null;
+  const sameMoment =
+    s.turnAnchor !== null &&
+    s.view !== null &&
+    s.view.turn === view.turn &&
+    s.view.phase === view.phase &&
+    s.view.handNumber === view.handNumber &&
+    s.view.trick.length === view.trick.length;
+  return sameMoment ? s.turnAnchor : { seat: view.turn, at };
+}
