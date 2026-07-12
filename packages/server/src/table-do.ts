@@ -77,6 +77,10 @@ export class GameTable extends DurableObject<Env> {
   /** Successor table created by the same-seats rematch primitive — set at
    *  most once per finished match so concurrent taps are idempotent. */
   private rematchTableId: string | null = null;
+  /** Single-flight latch for successor creation: awaiting the successor's
+   *  /init opens the input gate, so without this a second rematch frame
+   *  arriving inside that window would create a second successor. */
+  private rematchCreate: Promise<string | null> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -605,7 +609,8 @@ export class GameTable extends DurableObject<Env> {
       this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: 'not_match_complete' });
       return;
     }
-    if (this.rematchTableId === null) {
+    let tableId = this.rematchTableId;
+    if (tableId === null) {
       // A human whose seat ended bot-controlled (or who never connected) is
       // not coming back — same-seats is impossible; the client shows its
       // explicit new-table fallback instead. Never silently reshuffle.
@@ -614,35 +619,46 @@ export class GameTable extends DurableObject<Env> {
         this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: 'rematch_unavailable' });
         return;
       }
-      const successorId = crypto.randomUUID(); // Matchmaker convention; the worker's table route accepts UUIDs
-      const players = SEATS.map((i) => {
-        const s = this.seats[i];
-        // A started match always has 4 seats; playerId is null only on bot
-        // seats (StoredSeat contract) — the null arm exists to narrow the type.
-        return s === null || s === undefined || s.isBot || s.playerId === null
-          ? { isBot: true as const, handle: s?.handle ?? (BOT_NAMES[i] ?? `Bot ${i}`) }
-          : { playerId: s.playerId, handle: s.handle, isAnonymous: s.anon };
-      });
-      const stub = this.env.GAME_TABLE.get(this.env.GAME_TABLE.idFromName(successorId));
-      const created = await stub.fetch('https://do/init', {
-        method: 'POST',
-        body: JSON.stringify({
-          tableId: successorId,
-          format: this.config.format,
-          rated: this.config.rated,
-          timings: this.config.timings,
-          players,
-        }),
-      });
-      if (!created.ok) {
+      this.rematchCreate ??= this.createSuccessor(this.config);
+      tableId = await this.rematchCreate;
+      if (tableId === null) {
+        this.rematchCreate = null; // failed — allow a later tap to retry
         this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: 'rematch_failed' });
         return;
       }
-      this.rematchTableId = successorId;
-      await this.ctx.storage.put('rematchTableId', successorId);
     }
-    const msg: ServerMsg = { type: 'rematch', v: PROTOCOL_VERSION, tableId: this.rematchTableId };
+    const msg: ServerMsg = { type: 'rematch', v: PROTOCOL_VERSION, tableId };
     for (const sock of this.ctx.getWebSockets()) this.send(sock, msg);
+  }
+
+  /** Create the same-seats successor table; returns its id, or null if the
+   *  successor's /init failed. Sets rematchTableId only on success. Callers
+   *  MUST single-flight through rematchCreate (see handleRematch). */
+  private async createSuccessor(cfg: TableConfig): Promise<string | null> {
+    const successorId = crypto.randomUUID(); // Matchmaker convention; the worker's table route accepts UUIDs
+    const players = SEATS.map((i) => {
+      const s = this.seats[i];
+      // A started match always has 4 seats; playerId is null only on bot
+      // seats (StoredSeat contract) — the null arm exists to narrow the type.
+      return s === null || s === undefined || s.isBot || s.playerId === null
+        ? { isBot: true as const, handle: s?.handle ?? (BOT_NAMES[i] ?? `Bot ${i}`) }
+        : { playerId: s.playerId, handle: s.handle, isAnonymous: s.anon };
+    });
+    const stub = this.env.GAME_TABLE.get(this.env.GAME_TABLE.idFromName(successorId));
+    const created = await stub.fetch('https://do/init', {
+      method: 'POST',
+      body: JSON.stringify({
+        tableId: successorId,
+        format: cfg.format,
+        rated: cfg.rated,
+        timings: cfg.timings,
+        players,
+      }),
+    });
+    if (!created.ok) return null;
+    this.rematchTableId = successorId;
+    await this.ctx.storage.put('rematchTableId', successorId);
+    return successorId;
   }
 
   override async webSocketClose(ws: WebSocket): Promise<void> {

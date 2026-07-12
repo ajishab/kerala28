@@ -244,6 +244,21 @@ describe('GameTable same-seats rematch', () => {
     c.close();
   }, 30_000);
 
+  it('single-flights concurrent taps: no second successor from the /init window', async () => {
+    const { c } = await finishBotMatch('rm-race');
+    c.drainQueued();
+    // Both frames land back-to-back, so the second is delivered while the
+    // first is still awaiting the successor's /init (outgoing fetches open
+    // the DO input gate). Without the single-flight latch this minted TWO
+    // successor tables and broadcast two different tableIds.
+    c.send({ type: 'rematch' });
+    c.send({ type: 'rematch' });
+    const first = await c.nextOfType('rematch');
+    const second = await c.nextOfType('rematch');
+    expect(second.tableId).toBe(first.tableId);
+    c.close();
+  }, 30_000);
+
   it('broadcasts the successor to every connected socket; both humans keep exact seats', async () => {
     const stub = stubFor('rm-d');
     await stub.fetch('https://do/init', {
