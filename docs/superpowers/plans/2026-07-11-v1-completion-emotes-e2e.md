@@ -1500,6 +1500,7 @@ git commit -m "test(web): playwright smoke — two contexts through a bot game (
 ### Task 4: Playwright matrix — deferred items from the pwa plan
 
 **Files:**
+- Modify: `packages/web/playwright.config.ts` (webServer build forces the guest auth path)
 - Create: `packages/web/e2e/reconnect.spec.ts`
 - Create: `packages/web/e2e/replaced.spec.ts`
 - Create: `packages/web/e2e/sw-lifecycle.spec.ts`
@@ -1511,39 +1512,117 @@ git commit -m "test(web): playwright smoke — two contexts through a bot game (
 - Consumes: Task 3's `startBotGame`/`playToMatchEnd`, `ConnectionOverlay` testids (`offline-overlay`, `reconnect-pill`, `replaced-overlay`), `WaitingPanel` testids (`table-code`, `fill-bots`), the SW update pill copy (`Update ready — applies after this game`), Queue screen buttons.
 - Produces: nothing consumed later — this is the terminal test matrix. One commit per spec file.
 
-- [ ] **Step 1: reconnect spec (incl. the >60 s bot-takeover — slow)**
+- [ ] **Step 1a: force the guest auth path for e2e webServer builds**
+
+**Why (amendment, 2026-07-12):** repeated e2e runs against the Supabase-configured build got rate-limited by Supabase anonymous sign-ins (429 on `/auth/v1/signup`), and every run pollutes `auth.users` with throwaway anonymous identities. The identity path is orthogonal to every UI flow this suite covers — the server verifies both token types identically — and the guest path (`POST /api/guest`, active whenever the two Supabase vars are blank) is a first-class supported build mode. The Supabase path stays covered by dev/manual verification.
+
+Vite production builds load `packages/web/.env` too, which carries `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLISHABLE_KEY` — but shell env vars take precedence over `.env` files, and `config.ts` trims empty strings to `null` (→ `isSupabase()` false → guest provider). So extend the existing env-prefixed webServer build command in `packages/web/playwright.config.ts`:
+
+```ts
+        command: 'VITE_API_URL= VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= pnpm build && pnpm preview',
+```
+
+(only the `command:` line changes — the rest of the `webServer` block, including its VITE_API_URL deviation comment, stays; extend that comment with one line noting the Supabase blanks force the guest path for e2e). NOTE: `reuseExistingServer` is true locally — kill any preview server already running on 4173 before the next run, or the stale Supabase-built bundle keeps being served.
+
+Run: `pnpm -F @kerala28/web exec playwright test e2e/replaced.spec.ts` — Expected: webServer rebuilds, then `1 passed`; the replaced spec exercises the shared-token dual-tab flow, proving the guest identity path end-to-end (no `/auth/v1/*` traffic).
+
+Commit:
+
+```bash
+git add packages/web/playwright.config.ts
+git commit -m "test(web): e2e builds force the guest auth path (Supabase anon-signup 429s, auth.users pollution)"
+```
+
+- [ ] **Step 1b: reconnect spec (incl. the >60 s bot-takeover — slow)**
+
+**Why the technique changed (amendment, 2026-07-12):** `context.setOffline(true)` does NOT disrupt already-established WebSockets in Chromium — proven with instrumentation: the app's heartbeat ping goes out, no pong returns, `socket.ts` calls `ws.close()` at the 8 s pong timeout, and **no close/error event ever fires**, even after `setOffline(false)`; only `fetch()` is cut. So the original tests 1 and 3 could never pass, and test 2 passed only vacuously. The drop is now simulated at the WS layer with `page.routeWebSocket()` (Playwright ≥1.48; 1.61 installed): every table socket is proxied through the test, which can **sever** the live pair — both sides get REAL close events, so the page runs its genuine reconnect path and the GameTable DO sees the disconnect and starts its 60 s window — and can **refuse** new connections while "offline" (`blocked` closes them on arrival, so reconnect attempts genuinely fail even when the guest token is served from localStorage without a fetch). Close code 4002 is deliberately non-terminal for `socket.ts` (terminal = 4000, 4001, 1000+`'matched'`). `setOffline` is still used in test 1, for what it *does* control: `navigator.onLine` (which drives the `offline-overlay` branch in `ConnectionOverlay` via `TableView`'s `offline={!isOnline()}`), failing token fetches, and the `'online'` event that triggers `reconnectNow()`.
 
 Create `packages/web/e2e/reconnect.spec.ts`:
 
 ```ts
-import { expect, test } from '@playwright/test';
+import { expect, test, type BrowserContext, type WebSocketRoute } from '@playwright/test';
 import { startBotGame } from './helpers';
+
+/** context.setOffline() cannot sever an established WebSocket in Chromium
+ *  (verified: heartbeat ping out, no pong, socket.ts ws.close() at the 8s
+ *  pong timeout — and no close/error event ever fires; only fetch() is cut).
+ *  So network drops are simulated at the WS layer: every table socket is
+ *  proxied through the test. drop() severs the live pair — the page gets a
+ *  REAL close event (4002 = non-terminal for socket.ts, whose terminal codes
+ *  are 4000, 4001, and 1000+'matched') and runs its genuine reconnect path,
+ *  while the real server sees the disconnect and starts its 60s window.
+ *  blocked=true refuses NEW connections (closed on arrival), so reconnect
+ *  attempts fail while "offline" even when the guest token needs no fetch. */
+interface WsTap {
+  blocked: boolean;
+  /** Sever the current proxied pair — page AND real server both see a close. */
+  drop(): void;
+}
+
+async function tapTableWs(ctx: BrowserContext): Promise<WsTap> {
+  let pair: { client: WebSocketRoute; server: WebSocketRoute } | null = null;
+  const tap: WsTap = {
+    blocked: false,
+    drop() {
+      const p = pair;
+      pair = null;
+      p?.client.close({ code: 4002, reason: 'e2e-drop' });
+      p?.server.close({ code: 4002, reason: 'e2e-drop' });
+    },
+  };
+  // Must be installed BEFORE the page navigates to the table.
+  await ctx.routeWebSocket(/\/api\/tables\/[^/]+\/ws/, (ws) => {
+    if (tap.blocked) {
+      ws.close({ code: 4002, reason: 'e2e-blocked' });
+      return;
+    }
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => ws.send(m));
+    pair = { client: ws, server };
+  });
+  return tap;
+}
 
 test.describe('reconnect matrix', () => {
   test('offline mid-hand shows the overlay; back online resyncs silently into the same game', async ({ browser }) => {
     test.setTimeout(180_000);
     const ctx = await browser.newContext();
+    const tap = await tapTableWs(ctx);
     const page = await ctx.newPage();
     await startBotGame(page);
+    await page.evaluate(() => {
+      (window as unknown as { __e2eMarker?: boolean }).__e2eMarker = true; // reload detector
+    });
+    // Going offline takes BOTH layers: setOffline flips navigator.onLine
+    // (the offline-overlay branch) and fails token fetches; blocked+drop()
+    // severs the live socket, which setOffline alone cannot do.
+    tap.blocked = true;
     await ctx.setOffline(true);
+    tap.drop();
     await expect(page.getByTestId('offline-overlay')).toBeVisible({ timeout: 15_000 });
-    await ctx.setOffline(false);
-    // silent resync: overlay clears, the same table view is back, no rejoin UI
+    tap.blocked = false;
+    await ctx.setOffline(false); // 'online' event → Table's fastReconnect → reconnectNow()
+    // silent resync: overlay clears, the same table view is back, no rejoin
+    // UI, no reload (the marker survives)
     await expect(page.getByTestId('offline-overlay')).toBeHidden({ timeout: 20_000 });
     await expect(page.locator('.hand-fan')).toBeVisible({ timeout: 20_000 });
+    expect(await page.evaluate(() => (window as unknown as { __e2eMarker?: boolean }).__e2eMarker)).toBe(true);
     await ctx.close();
   });
 
   test('a brief blip never flashes the reconnect pill (G3: 1.5s threshold)', async ({ browser }) => {
     test.setTimeout(180_000);
     const ctx = await browser.newContext();
+    const tap = await tapTableWs(ctx);
     const page = await ctx.newPage();
     await startBotGame(page);
-    await ctx.setOffline(true);
-    await page.waitForTimeout(300);
-    await ctx.setOffline(false);
-    // the 'online' event triggers reconnectNow; the pill's 1.5s threshold
-    // must never be crossed — poll for 2s to assert "never", not "not yet"
+    // blocked stays false: the close event puts socket.ts on its REAL
+    // reconnect path (status 'reconnecting' → reconnectingSince is set) and
+    // the very next attempt proxies straight back through — first backoff
+    // delay is random()*250ms, comfortably inside the pill's 1.5s threshold.
+    tap.drop();
+    // the pill must NEVER appear — poll for 2s to assert "never", not "not yet"
     for (let i = 0; i < 10; i++) {
       expect(await page.getByTestId('reconnect-pill').count()).toBe(0);
       await page.waitForTimeout(200);
@@ -1557,6 +1636,7 @@ test.describe('reconnect matrix', () => {
     test.setTimeout(360_000);
     const ctxA = await browser.newContext();
     const ctxB = await browser.newContext();
+    const tapB = await tapTableWs(ctxB); // only B's sockets are tapped; A stays untouched
     const a = await ctxA.newPage();
     const b = await ctxB.newPage();
     // A creates a friends table (format 1); B joins by invite URL; A fills bots.
@@ -1569,14 +1649,24 @@ test.describe('reconnect matrix', () => {
     const code = (await a.getByTestId('table-code').textContent())!.trim();
     await b.goto(`/#/t/${code}`);
     await expect(b.getByTestId('table-code')).toBeVisible({ timeout: 30_000 });
+    // b's table-code renders optimistically before its joinTable() HTTP call
+    // resolves server-side, so waiting on it alone races fill-bots against
+    // B's actual seat reservation — wait for A's own joined-list (populated
+    // only by a real server broadcast) to reflect two occupied seats before
+    // filling the rest with bots.
+    await expect(a.locator('.joined-list li')).toHaveCount(2, { timeout: 30_000 });
     await a.getByTestId('fill-bots').click();
     await expect(a.locator('.hand-fan')).toBeVisible({ timeout: 30_000 });
     await expect(b.locator('.hand-fan')).toBeVisible({ timeout: 30_000 });
-    // B (seat 1 — second join) drops for longer than the 60s reconnect window
-    await ctxB.setOffline(true);
+    // B (seat 1 — second join) drops for longer than the 60s reconnect
+    // window. blocked=true closes every reconnect attempt on arrival, so the
+    // DO's window elapses and it hands the seat to a bot.
+    tapB.blocked = true;
+    tapB.drop();
     await expect(a.getByTestId('seat-1')).toContainText('BOT (away)', { timeout: 120_000 });
-    // B returns: handleWs clears botControlled — the seat is reclaimed
-    await ctxB.setOffline(false);
+    // B returns: the next backoff attempt (cap 8s) proxies through to the
+    // real server; handleWs clears botControlled — the seat is reclaimed
+    tapB.blocked = false;
     await expect(a.getByTestId('seat-1')).not.toContainText('BOT (away)', { timeout: 30_000 });
     await expect(b.getByTestId('match-end').or(b.locator('.hand-fan')).first()).toBeVisible({ timeout: 30_000 });
     await ctxA.close();
@@ -1585,13 +1675,13 @@ test.describe('reconnect matrix', () => {
 });
 ```
 
-Run: `pnpm -F @kerala28/web e2e -- reconnect.spec.ts` — Expected: `3 passed` (the third takes 60–120 s).
+Run: `pnpm -F @kerala28/web exec playwright test e2e/reconnect.spec.ts` — Expected: `3 passed` (the third takes 60–120 s).
 
 Commit:
 
 ```bash
 git add packages/web/e2e/reconnect.spec.ts
-git commit -m "test(web): e2e reconnect matrix — offline overlay, no pill flash, 60s bot-takeover + reclaim"
+git commit -m "test(web): e2e reconnect matrix via routeWebSocket — offline overlay, no pill flash, 60s bot-takeover + reclaim"
 ```
 
 - [ ] **Step 2: dual-tab replaced handoff**
@@ -1622,7 +1712,7 @@ test('dual tab: first tab gets the 4000 "Playing elsewhere" overlay; take-over s
 });
 ```
 
-Run: `pnpm -F @kerala28/web e2e -- replaced.spec.ts` — Expected: `1 passed`.
+Run: `pnpm -F @kerala28/web exec playwright test e2e/replaced.spec.ts` — Expected: `1 passed`. (NOTE: `pnpm ... e2e -- <spec>` does not filter — pnpm forwards a literal `--` which breaks Playwright's positional filtering.)
 
 Commit:
 
@@ -1700,7 +1790,7 @@ test('a waiting SW never activates mid-hand; it applies at match_complete via re
 });
 ```
 
-Run: `pnpm -F @kerala28/web e2e -- sw-lifecycle.spec.ts` — Expected: `1 passed`.
+Run: `pnpm -F @kerala28/web exec playwright test e2e/sw-lifecycle.spec.ts` — Expected: `1 passed`.
 
 Commit:
 
@@ -1738,7 +1828,7 @@ test('four contexts through the ranked queue land on the same table', async ({ b
 });
 ```
 
-Run: `pnpm -F @kerala28/web e2e -- queue-handoff.spec.ts` — Expected: `1 passed`.
+Run: `pnpm -F @kerala28/web exec playwright test e2e/queue-handoff.spec.ts` — Expected: `1 passed`.
 
 Commit:
 
@@ -1786,7 +1876,7 @@ test('375x667: no horizontal scroll and comfortable tap targets on Home and at t
 });
 ```
 
-Run: `pnpm -F @kerala28/web e2e -- mobile.spec.ts` — Expected: `1 passed` under project `mobile-375x667`.
+Run: `pnpm -F @kerala28/web exec playwright test e2e/mobile.spec.ts` — Expected: `1 passed` under project `mobile-375x667`.
 
 Contingency (only if the audit reports a real undersized control — `.btn` already carries `min-height: 44px`, but `.profile-chip` on Home does not): append to the `/* ===== buttons ===== */` section of `packages/web/src/styles.css` and re-run:
 
@@ -2144,6 +2234,10 @@ Add a field after `private emoteLast: Partial<Record<Seat, number>> = {};`:
   /** Successor table created by the same-seats rematch primitive — set at
    *  most once per finished match so concurrent taps are idempotent. */
   private rematchTableId: string | null = null;
+  /** Single-flight latch for successor creation: awaiting the successor's
+   *  /init opens the input gate, so without this a second rematch frame
+   *  arriving inside that window would create a second successor. */
+  private rematchCreate: Promise<string | null> | null = null;
 ```
 
 In the constructor, extend the loaded-keys list and hydration:
@@ -2239,7 +2333,8 @@ Add the method after `webSocketMessage`:
       this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: 'not_match_complete' });
       return;
     }
-    if (this.rematchTableId === null) {
+    let tableId = this.rematchTableId;
+    if (tableId === null) {
       // A human whose seat ended bot-controlled (or who never connected) is
       // not coming back — same-seats is impossible; the client shows its
       // explicit new-table fallback instead. Never silently reshuffle.
@@ -2248,37 +2343,50 @@ Add the method after `webSocketMessage`:
         this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: 'rematch_unavailable' });
         return;
       }
-      const successorId = crypto.randomUUID(); // Matchmaker convention; the worker's table route accepts UUIDs
-      const players = SEATS.map((i) => {
-        const s = this.seats[i];
-        // A started match always has 4 seats; playerId is null only on bot
-        // seats (StoredSeat contract) — the null arm exists to narrow the type.
-        return s === null || s === undefined || s.isBot || s.playerId === null
-          ? { isBot: true as const, handle: s?.handle ?? (BOT_NAMES[i] ?? `Bot ${i}`) }
-          : { playerId: s.playerId, handle: s.handle, isAnonymous: s.anon };
-      });
-      const stub = this.env.GAME_TABLE.get(this.env.GAME_TABLE.idFromName(successorId));
-      const created = await stub.fetch('https://do/init', {
-        method: 'POST',
-        body: JSON.stringify({
-          tableId: successorId,
-          format: this.config.format,
-          rated: this.config.rated,
-          timings: this.config.timings,
-          players,
-        }),
-      });
-      if (!created.ok) {
+      this.rematchCreate ??= this.createSuccessor(this.config);
+      tableId = await this.rematchCreate;
+      if (tableId === null) {
+        this.rematchCreate = null; // failed — allow a later tap to retry
         this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: 'rematch_failed' });
         return;
       }
-      this.rematchTableId = successorId;
-      await this.ctx.storage.put('rematchTableId', successorId);
     }
-    const msg: ServerMsg = { type: 'rematch', v: PROTOCOL_VERSION, tableId: this.rematchTableId };
+    const msg: ServerMsg = { type: 'rematch', v: PROTOCOL_VERSION, tableId };
     for (const sock of this.ctx.getWebSockets()) this.send(sock, msg);
   }
+
+  /** Create the same-seats successor table; returns its id, or null if the
+   *  successor's /init failed. Sets rematchTableId only on success. Callers
+   *  MUST single-flight through rematchCreate (see handleRematch). */
+  private async createSuccessor(cfg: TableConfig): Promise<string | null> {
+    const successorId = crypto.randomUUID(); // Matchmaker convention; the worker's table route accepts UUIDs
+    const players = SEATS.map((i) => {
+      const s = this.seats[i];
+      // A started match always has 4 seats; playerId is null only on bot
+      // seats (StoredSeat contract) — the null arm exists to narrow the type.
+      return s === null || s === undefined || s.isBot || s.playerId === null
+        ? { isBot: true as const, handle: s?.handle ?? (BOT_NAMES[i] ?? `Bot ${i}`) }
+        : { playerId: s.playerId, handle: s.handle, isAnonymous: s.anon };
+    });
+    const stub = this.env.GAME_TABLE.get(this.env.GAME_TABLE.idFromName(successorId));
+    const created = await stub.fetch('https://do/init', {
+      method: 'POST',
+      body: JSON.stringify({
+        tableId: successorId,
+        format: cfg.format,
+        rated: cfg.rated,
+        timings: cfg.timings,
+        players,
+      }),
+    });
+    if (!created.ok) return null;
+    this.rematchTableId = successorId;
+    await this.ctx.storage.put('rematchTableId', successorId);
+    return successorId;
+  }
 ```
+
+> **Amendment (final-review fix):** the original verbatim block created the successor inline inside `handleRematch`; the whole-branch review caught that the `await stub.fetch('https://do/init')` opens the DO input gate, so a second concurrent `rematch` frame (double-tap, or two players tapping simultaneously) re-entered with `rematchTableId` still null and minted a SECOND successor — a possible party split plus an orphaned auto-started table that could record a phantom game. The single-flight `rematchCreate` latch above fixes it; the concurrent-tap test in Step 3 (`single-flights concurrent taps`) reproduces the race against the unfixed code and pins the fix.
 
 - [ ] **Step 5: Run server tests and typecheck — expect pass**
 
