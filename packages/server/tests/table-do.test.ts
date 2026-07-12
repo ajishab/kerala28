@@ -149,8 +149,8 @@ describe('GameTable init with bot placeholder entries', () => {
         players: [
           { playerId: 'p1', handle: 'P1' },
           { playerId: 'p2', handle: 'P2' },
-          { isBot: true, handle: 'Chandu' },
-          { isBot: true, handle: 'Devu' },
+          { isBot: true, handle: 'Kuriakose' },
+          { isBot: true, handle: 'Thankama' },
         ],
       }),
     });
@@ -158,8 +158,8 @@ describe('GameTable init with bot placeholder entries', () => {
     const seats = await runInDurableObject(stub, (_i, s) => s.storage.get<(StoredSeatShape | null)[]>('seats'));
     expect(seats?.[0]?.playerId).toBe('p1');
     expect(seats?.[1]?.playerId).toBe('p2');
-    expect(seats?.[2]).toMatchObject({ playerId: null, isBot: true, handle: 'Chandu' });
-    expect(seats?.[3]).toMatchObject({ playerId: null, isBot: true, handle: 'Devu' });
+    expect(seats?.[2]).toMatchObject({ playerId: null, isBot: true, handle: 'Kuriakose' });
+    expect(seats?.[3]).toMatchObject({ playerId: null, isBot: true, handle: 'Thankama' });
     const state = await runInDurableObject(stub, (_i, s) => s.storage.get<GameState>('state'));
     expect(state?.phase).toBe('bidding');
   });
@@ -176,7 +176,7 @@ describe('GameTable init with bot placeholder entries', () => {
           { playerId: 'p1', handle: 'P1' },
           { playerId: 'p2', handle: 'P2' },
           { isBot: true },
-          { isBot: true, handle: 'Devu' },
+          { isBot: true, handle: 'Thankama' },
         ],
       }),
     });
@@ -191,8 +191,8 @@ describe('GameTable init with bot placeholder entries', () => {
         players: [
           { playerId: 'p1', handle: 'A' },
           { playerId: 'p1', handle: 'B' },
-          { isBot: true, handle: 'Chandu' },
-          { isBot: true, handle: 'Devu' },
+          { isBot: true, handle: 'Kuriakose' },
+          { isBot: true, handle: 'Thankama' },
         ],
       }),
     });
@@ -337,8 +337,8 @@ describe('GameTable same-seats rematch', () => {
         players: [
           { playerId: 'p1', handle: 'P1' },
           { playerId: 'ghost', handle: 'Ghost' },
-          { isBot: true, handle: 'Chandu' },
-          { isBot: true, handle: 'Devu' },
+          { isBot: true, handle: 'Kuriakose' },
+          { isBot: true, handle: 'Thankama' },
         ],
       }),
     });

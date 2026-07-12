@@ -11,9 +11,9 @@ import type { SeatInfo, ServerMsg } from './protocol';
 
 const SEATS: SeatInfo[] = [
   { seat: 0, handle: 'You', occupied: true, connected: true, isBot: false, botControlled: false },
-  { seat: 1, handle: 'Bindu', occupied: true, connected: true, isBot: true, botControlled: false },
-  { seat: 2, handle: 'Chandu', occupied: true, connected: true, isBot: true, botControlled: false },
-  { seat: 3, handle: 'Devu', occupied: true, connected: true, isBot: true, botControlled: false },
+  { seat: 1, handle: 'Thankachen', occupied: true, connected: true, isBot: true, botControlled: false },
+  { seat: 2, handle: 'Kuriakose', occupied: true, connected: true, isBot: true, botControlled: false },
+  { seat: 3, handle: 'Thankama', occupied: true, connected: true, isBot: true, botControlled: false },
 ];
 
 function view(over: Partial<SeatView>): SeatView {
@@ -121,7 +121,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     kind: 'table',
     title: "Can't follow? CALL TRUMP appears",
     caption:
-      "Later, Bindu leads K♦ and you have no diamonds. Only now does the CALL TRUMP button exist — revealing the hidden card is how trump enters the game. (You may also just discard.)",
+      "Later, Thankachen leads K♦ and you have no diamonds. Only now does the CALL TRUMP button exist — revealing the hidden card is how trump enters the game. (You may also just discard.)",
     msg: state(
       view({
         phase: 'playing',

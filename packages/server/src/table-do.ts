@@ -72,7 +72,7 @@ interface Attachment {
 const SEATS: readonly Seat[] = [0, 1, 2, 3];
 const DEFAULT_TURN_MS = 45_000;
 const DEFAULT_RECONNECT_MS = 60_000;
-const BOT_NAMES: readonly string[] = ['Appu', 'Bindu', 'Chandu', 'Devu'];
+const BOT_NAMES: readonly string[] = ['Pathrose', 'Thankachen', 'Kuriakose', 'Thankama'];
 const EMOTE_INTERVAL_MS = 2_000;
 
 export class GameTable extends DurableObject<Env> {
