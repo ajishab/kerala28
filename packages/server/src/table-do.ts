@@ -60,6 +60,7 @@ const SEATS: readonly Seat[] = [0, 1, 2, 3];
 const DEFAULT_TURN_MS = 45_000;
 const DEFAULT_RECONNECT_MS = 60_000;
 const BOT_NAMES: readonly string[] = ['Appu', 'Bindu', 'Chandu', 'Devu'];
+const EMOTE_INTERVAL_MS = 2_000;
 
 export class GameTable extends DurableObject<Env> {
   private config: TableConfig | null = null;
@@ -69,6 +70,10 @@ export class GameTable extends DurableObject<Env> {
   private timers: Timers = { reconnect: {} };
   // TODO(rematch): if a table ever hosts a second game (fresh config.gameId), flushedSeq must reset with it.
   private flushedSeq = 0;
+  /** Per-seat last-emote timestamps. In-memory ONLY — an emote is never
+   *  persisted (Global Constraint). Resets on DO hibernation/eviction, which
+   *  at worst re-admits one early emote after a long-idle table wakes. */
+  private emoteLast: Partial<Record<Seat, number>> = {};
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -537,6 +542,17 @@ export class GameTable extends DurableObject<Env> {
     }
     if (msg.type === 'resync') {
       this.send(ws, this.msgFor(seat, null));
+      return;
+    }
+    if (msg.type === 'emote') {
+      const now = Date.now();
+      const last = this.emoteLast[seat];
+      if (last !== undefined && now - last < EMOTE_INTERVAL_MS) return; // silent drop — no feedback channel
+      this.emoteLast[seat] = now;
+      // Identical frame to every socket (broadcastSeats shape) — an emote is
+      // not a game payload, so it does NOT route through msgFor/viewFor.
+      const out: ServerMsg = { type: 'emote', v: PROTOCOL_VERSION, seat, kind: msg.kind };
+      for (const sock of this.ctx.getWebSockets()) this.send(sock, out);
       return;
     }
     if (msg.type === 'move') {

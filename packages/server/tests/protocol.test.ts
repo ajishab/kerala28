@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MAX_MSG_BYTES, parseClientMsg } from '../src/protocol';
+import { EMOTE_KINDS, MAX_MSG_BYTES, parseClientMsg } from '../src/protocol';
 
 describe('parseClientMsg', () => {
   it('accepts the three client message shapes', () => {
@@ -19,5 +19,20 @@ describe('parseClientMsg', () => {
     expect(parseClientMsg(JSON.stringify({ type: 'move', move: { type: 'EXPLODE', seat: 0 } }))).toBeNull();
     expect(parseClientMsg(JSON.stringify({ type: 'move', move: { type: 'BID', seat: 9 } }))).toBeNull();
     expect(parseClientMsg('"x"'.padEnd(MAX_MSG_BYTES + 10, ' '))).toBeNull();
+  });
+
+  it('accepts exactly the six fixed emote kinds', () => {
+    expect(EMOTE_KINDS).toEqual(['clap', 'laugh', 'cry', 'angry', 'wow', 'nice']);
+    for (const kind of EMOTE_KINDS) {
+      expect(parseClientMsg(JSON.stringify({ type: 'emote', kind }))).toEqual({ type: 'emote', kind });
+    }
+  });
+
+  it('rejects unknown, missing, and non-string emote kinds (no free-form channel)', () => {
+    expect(parseClientMsg(JSON.stringify({ type: 'emote' }))).toBeNull();
+    expect(parseClientMsg(JSON.stringify({ type: 'emote', kind: 'gg wp' }))).toBeNull();
+    expect(parseClientMsg(JSON.stringify({ type: 'emote', kind: 'CLAP' }))).toBeNull();
+    expect(parseClientMsg(JSON.stringify({ type: 'emote', kind: 7 }))).toBeNull();
+    expect(parseClientMsg(JSON.stringify({ type: 'emote', kind: null }))).toBeNull();
   });
 });
