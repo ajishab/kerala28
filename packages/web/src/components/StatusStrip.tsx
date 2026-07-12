@@ -5,6 +5,8 @@ import type { SeatInfo } from '../protocol';
 export interface StatusStripProps {
   view: SeatView;
   seats: SeatInfo[] | null;
+  /** True while a trump_revealed cue is in flight — one-shot glyph pop. */
+  justRevealed?: boolean;
 }
 
 /** Bid + bidder, trump state, captured points /28, match scores (negatives
@@ -12,7 +14,7 @@ export interface StatusStripProps {
  *  INVARIANT: never a suit glyph while trumpRevealed === false. trumpSuit is
  *  null pre-reveal anyway (server redaction) — the double condition is
  *  belt-and-braces, tested. */
-export function StatusStrip({ view, seats }: StatusStripProps) {
+export function StatusStrip({ view, seats, justRevealed }: StatusStripProps) {
   const myTeam = teamOf(view.seat);
   const otherTeam = (1 - myTeam) as Team;
   const bidderName =
@@ -27,7 +29,10 @@ export function StatusStrip({ view, seats }: StatusStripProps) {
         {view.highBid !== null ? `Bid ${view.highBid.value} — ${bidderName}` : 'Bidding…'}
       </span>
       {view.trumpRevealed && view.trumpSuit !== null ? (
-        <span class={`trump-glyph ${SUIT_COLOR[view.trumpSuit]}`} data-testid="trump-revealed">
+        <span
+          class={`trump-glyph ${SUIT_COLOR[view.trumpSuit]}${justRevealed ? ' just-revealed' : ''}`}
+          data-testid="trump-revealed"
+        >
           {SUIT_GLYPH[view.trumpSuit]}
         </span>
       ) : view.trumpSet ? (

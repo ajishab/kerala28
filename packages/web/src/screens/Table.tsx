@@ -282,10 +282,21 @@ export function TableView(props: TableViewProps) {
       <div class="table-top">{badge('top')}</div>
       <div class="table-mid">
         <div class="table-side">{badge('left')}</div>
-        <TrickArea self={self} trick={view.trick} cues={state.cues} seats={seats} onCueDone={onCueDone} />
+        <TrickArea
+          self={self}
+          trick={view.trick}
+          lastTrick={state.lastTrick}
+          cues={state.cues}
+          seats={seats}
+          onCueDone={onCueDone}
+        />
         <div class="table-side">{badge('right')}</div>
       </div>
-      <StatusStrip view={view} seats={seats} />
+      <StatusStrip
+        view={view}
+        seats={seats}
+        justRevealed={state.cues.some((c) => c.event.type === 'trump_revealed')}
+      />
       <div class="table-tools">
         <button class="tool-btn" data-testid="history-open" onClick={() => setHistoryOpen(true)}>
           History
@@ -322,7 +333,7 @@ export function TableView(props: TableViewProps) {
       <Toasts toasts={state.toasts} onExpire={onToastExpire} />
       {view.winner === null && (
         <HandResult
-          cue={state.cues.find((c) => c.event.type === 'hand_scored') ?? null}
+          cue={state.cues[0]?.event.type === 'hand_scored' ? state.cues[0]! : null}
           seats={seats}
           view={view}
           onDismiss={onCueDone}
