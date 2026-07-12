@@ -85,7 +85,9 @@ export function App() {
       case 'how':
         return <HowToPlay navigate={router.navigate} />;
       case 'home':
-        return <Home api={api} navigate={router.navigate} session={loadSession()} saveSession={saveSession} />;
+        return (
+          <Home api={api} tokens={tokens} navigate={router.navigate} session={loadSession()} saveSession={saveSession} />
+        );
     }
   })();
 

@@ -43,7 +43,7 @@ afterEach(async () => {
 
 it('renders the Kerala28 shell', () => {
   render(<App />);
-  expect(screen.getByText('Kerala28')).toBeTruthy();
+  expect(screen.getByAltText('Kerala28')).toBeTruthy();
 });
 
 describe('App publishes the update gate (integration — real router, real gateStore)', () => {

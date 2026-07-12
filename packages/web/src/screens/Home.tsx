@@ -1,5 +1,7 @@
 import { useState } from 'preact/hooks';
 import { apiErrorCopy, type Api, type ApiErrorCode } from '../api';
+import type { TokenProvider } from '../auth';
+import { HandleChip } from '../components/HandleChip';
 import { FORMATS, type Format } from '../format';
 import type { Route } from '../router';
 import type { Session } from '../session';
@@ -7,6 +9,7 @@ import { JoinCode } from './JoinCode';
 
 export interface HomeProps {
   api: Api;
+  tokens: TokenProvider;
   navigate(r: Route): void;
   session: Session | null;
   saveSession(s: Session): void;
@@ -15,7 +18,7 @@ export interface HomeProps {
 /** Merged landing + lobby (G8): logo, Play Now (primary, G4), Play with
  *  friends, Join code, Ranked, How to play, profile chip, rejoin banner (G2),
  *  reserved ad-headroom zone (spec §9 — layout only, no ad code in v1). */
-export function Home({ api, navigate, session, saveSession }: HomeProps) {
+export function Home({ api, tokens, navigate, session, saveSession }: HomeProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiErrorCode | null>(null);
   const [showFormats, setShowFormats] = useState(false);
@@ -45,11 +48,13 @@ export function Home({ api, navigate, session, saveSession }: HomeProps) {
   return (
     <main class="screen home">
       <header class="home-header">
-        <h1 class="brand">Kerala28</h1>
+        <img src="/logo.svg" alt="Kerala28" class="brand-logo" />
         <button class="profile-chip" onClick={() => navigate({ name: 'profile' })}>
           Profile
         </button>
       </header>
+
+      <HandleChip api={api} tokens={tokens} />
 
       {session !== null && (
         <button

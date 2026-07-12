@@ -141,6 +141,7 @@ const stubTokens: TokenProvider = {
   getToken: async () => 'tok',
   onUnauthorized: async () => undefined,
   getHandle: async () => 'You',
+  rename: async () => ({ ok: false }),
   upgrade: { available: false, withEmail: async () => ({ ok: false }), setHandle: async () => ({ ok: false }) },
 };
 

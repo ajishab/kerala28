@@ -106,12 +106,9 @@ test.describe('reconnect matrix', () => {
     await expect(a).toHaveURL(/#\/t\//, { timeout: 30_000 });
     const code = (await a.getByTestId('table-code').textContent())!.trim();
     await b.goto(`/#/t/${code}`);
+    await b.getByTestId('join-go').click(); // invite gate: explicit join (rename-before-seat moment)
     await expect(b.getByTestId('table-code')).toBeVisible({ timeout: 30_000 });
-    // b's table-code renders optimistically before its joinTable() HTTP call
-    // resolves server-side, so waiting on it alone races fill-bots against
-    // B's actual seat reservation — wait for A's own joined-list (populated
-    // only by a real server broadcast) to reflect two occupied seats before
-    // filling the rest with bots.
+    // after the join gate, table-code renders only once join() resolved; the joined-list count below still guards A's server-confirmed view
     await expect(a.locator('.joined-list li')).toHaveCount(2, { timeout: 30_000 });
     await a.getByTestId('fill-bots').click();
     await expect(a.locator('.hand-fan')).toBeVisible({ timeout: 30_000 });

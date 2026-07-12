@@ -11,6 +11,7 @@ function stubTokens(overrides: Partial<TokenProvider> = {}): TokenProvider {
     getToken: vi.fn(async () => 'tok-1'),
     onUnauthorized: vi.fn(async () => undefined),
     getHandle: async () => 'Guest-TEST',
+    rename: async () => ({ ok: false }),
     upgrade: {
       available: false,
       withEmail: async () => ({ ok: false }),

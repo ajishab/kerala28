@@ -59,6 +59,13 @@ export interface TokenProvider {
    *  or start a fresh anonymous session if refresh fails. */
   onUnauthorized(): Promise<void>;
   getHandle(): Promise<string | null>;
+  /** Round-trip the display handle to the identity the SERVER reads, so
+   *  tablemates see it at the NEXT table joined (a seat's handle is
+   *  snapshotted at join and never re-read — honesty copy lives in the UI).
+   *  Supabase: updateUser writes user_metadata.handle, then refreshSession
+   *  forces the next access token to carry the claim. Guest: the dev token is
+   *  immutable, so POST /api/guest/rename re-signs the SAME playerId. */
+  rename(handle: string): Promise<{ ok: boolean; message?: string }>;
   /** Account-upgrade seam. Supabase updateUser preserves sub === playerId, so
    *  records/ratings carry over — no new profile, no visible reset. */
   upgrade: {
@@ -133,6 +140,31 @@ function guestProvider(cfg: AppConfig, fetchFn: typeof fetch, storage: StorageLi
     async getHandle() {
       return read()?.handle ?? null;
     },
+    async rename(handle) {
+      const rec = read() ?? (await mint());
+      let res: Response;
+      try {
+        res = await fetchFn(httpUrl(cfg, '/api/guest/rename'), {
+          method: 'POST',
+          headers: { authorization: `Bearer ${rec.token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ handle }),
+        });
+      } catch {
+        return { ok: false, message: 'Network problem — try again.' };
+      }
+      if (!res.ok) {
+        return {
+          ok: false,
+          message: res.status === 429 ? 'Slow down a moment and try again.' : 'Could not save the name.',
+        };
+      }
+      const body = (await res.json()) as GuestRecord;
+      storage.setItem(
+        GUEST_KEY,
+        JSON.stringify({ token: body.token, playerId: body.playerId, handle: body.handle }),
+      );
+      return { ok: true };
+    },
     upgrade: {
       available: false,
       withEmail: async () => ({ ok: false, message: 'Accounts need the Supabase build.' }),
@@ -155,6 +187,17 @@ function supabaseProvider(cfg: AppConfig, load: (url: string, key: string) => Pr
     return signed.data.session;
   };
 
+  // Shared by rename() and upgrade.setHandle(): the server reads
+  // user_metadata.handle off the JWT, which only changes on a fresh access
+  // token — so both handle-writing entry points force a refresh afterward.
+  const writeHandle = async (handle: string): Promise<{ ok: boolean; message?: string }> => {
+    const c = await client();
+    const { error } = await c.auth.updateUser({ data: { handle } });
+    if (error !== null) return { ok: false, message: error.message };
+    await c.auth.refreshSession();
+    return { ok: true };
+  };
+
   return {
     kind: 'supabase',
     async getToken() {
@@ -174,6 +217,7 @@ function supabaseProvider(cfg: AppConfig, load: (url: string, key: string) => Pr
       const h = data.session?.user?.user_metadata?.handle;
       return typeof h === 'string' && h.length > 0 ? h : null;
     },
+    rename: writeHandle,
     upgrade: {
       available: true,
       async withEmail(email, password) {
@@ -181,11 +225,7 @@ function supabaseProvider(cfg: AppConfig, load: (url: string, key: string) => Pr
         const { error } = await c.auth.updateUser({ email, password });
         return error !== null ? { ok: false, message: error.message } : { ok: true };
       },
-      async setHandle(handle) {
-        const c = await client();
-        const { error } = await c.auth.updateUser({ data: { handle } });
-        return error !== null ? { ok: false, message: error.message } : { ok: true };
-      },
+      setHandle: writeHandle,
     },
   };
 }

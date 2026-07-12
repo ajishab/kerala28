@@ -11,6 +11,7 @@ function tokensWith(upgradeAvailable: boolean): TokenProvider {
     getToken: async () => 'tok',
     onUnauthorized: async () => undefined,
     getHandle: async () => 'You',
+    rename: async () => ({ ok: false }),
     upgrade: {
       available: upgradeAvailable,
       withEmail: vi.fn(async () => ({ ok: true as const })),

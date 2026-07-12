@@ -18,6 +18,7 @@ import { ConnectionOverlay } from '../components/ConnectionOverlay';
 import { EmotePicker } from '../components/EmotePicker';
 import { HandFan } from '../components/HandFan';
 import { HandResult } from '../components/HandResult';
+import { HandleChip } from '../components/HandleChip';
 import { HistorySheet } from '../components/HistorySheet';
 import { MatchEnd, SAVE_PROMPT_KEY } from '../components/MatchEnd';
 import { SeatBadge } from '../components/SeatBadge';
@@ -59,47 +60,56 @@ export function Table(props: TableProps) {
   const [anonForPrompt, setAnonForPrompt] = useState<boolean | null>(null);
   const [saveDismissed, setSaveDismissed] = useState(() => localStorage.getItem(SAVE_PROMPT_KEY) !== null);
 
+  // Invite/deep-link gate: a seat snapshots the handle at join (server
+  // handleJoin) — so joining must wait for an explicit tap, giving the
+  // player the see-and-edit-handle moment BEFORE they are seated.
+  const [needsJoin, setNeedsJoin] = useState<boolean>(() => {
+    const s = loadSession();
+    return s === null || s.tableId !== code;
+  });
+  useEffect(() => {
+    const s = loadSession();
+    setNeedsJoin(s === null || s.tableId !== code);
+  }, [code]);
+
   const dispatch = (input: TableInput): void => store.update((s) => reduceTable(s, input));
 
   useEffect(() => {
-    let disposed = false;
-    void (async () => {
-      const sess = loadSession();
-      if (sess === null || sess.tableId !== code) {
-        const joined = await api.joinTable(code);
-        if (disposed) return;
-        if (!joined.ok) {
-          setJoinError(joined.error);
-          return;
+    if (needsJoin) return; // gated: no socket until seated (session present)
+    const sock = createSocket(code);
+    sockRef.current = sock;
+    sock.onMessage = (msg, epoch) => {
+      dispatch({ kind: 'msg', epoch, at: now(), msg });
+      if (msg.type === 'events') {
+        for (const e of msg.events) {
+          const kind = soundForEvent(e);
+          if (kind !== null) sound.play(kind); // ephemeral side-channel — reducer untouched
         }
-        saveSession({ tableId: joined.value.tableId, seat: joined.value.seat });
       }
-      if (disposed) return;
-      const sock = createSocket(code);
-      sockRef.current = sock;
-      sock.onMessage = (msg, epoch) => {
-        dispatch({ kind: 'msg', epoch, at: now(), msg });
-        if (msg.type === 'events') {
-          for (const e of msg.events) {
-            const kind = soundForEvent(e);
-            if (kind !== null) sound.play(kind); // ephemeral side-channel — reducer untouched
-          }
-        }
-      };
-      sock.onStatus = (st) => dispatch({ kind: 'conn', epoch: st.epoch, at: now(), status: statusToConn(st) });
-      sock.connect();
-    })();
+    };
+    sock.onStatus = (st) => dispatch({ kind: 'conn', epoch: st.epoch, at: now(), status: statusToConn(st) });
+    sock.connect();
     const fastReconnect = (): void => sockRef.current?.reconnectNow();
     window.addEventListener('online', fastReconnect);
     document.addEventListener('visibilitychange', fastReconnect);
     return () => {
-      disposed = true;
       window.removeEventListener('online', fastReconnect);
       document.removeEventListener('visibilitychange', fastReconnect);
       sockRef.current?.close();
       sockRef.current = null;
     };
-  }, [code]);
+  }, [code, needsJoin]);
+
+  const join = async (): Promise<void> => {
+    setJoinError(null);
+    const joined = await api.joinTable(code);
+    if (!joined.ok) {
+      setJoinError(joined.error);
+      return;
+    }
+    saveSession({ tableId: joined.value.tableId, seat: joined.value.seat });
+    setNeedsJoin(false); // effect above connects the socket
+  };
 
   const state = useStore(store);
   const winner = state.view?.winner ?? null;
@@ -184,16 +194,25 @@ export function Table(props: TableProps) {
     setSaveDismissed(true);
   };
 
-  if (joinError !== null) {
+  if (needsJoin) {
     return (
-      <main class="screen">
-        <h1>Table {code}</h1>
-        <p class="error" role="alert">
-          {apiErrorCopy(joinError)}
-        </p>
-        <button class="btn" onClick={() => navigate({ name: 'home' })}>
-          Home
-        </button>
+      <main class="screen table-screen">
+        <div class="join-gate" data-testid="join-gate">
+          <h2>Join table {code}</h2>
+          <HandleChip api={api} tokens={tokens} />
+          <p class="muted">Your name is fixed for this table once you sit down.</p>
+          <button class="btn primary big" data-testid="join-go" onClick={() => void join()}>
+            Join game
+          </button>
+          <button class="btn ghost" onClick={() => navigate({ name: 'home' })}>
+            Home
+          </button>
+          {joinError !== null && (
+            <p class="error" role="alert">
+              {apiErrorCopy(joinError)}
+            </p>
+          )}
+        </div>
       </main>
     );
   }

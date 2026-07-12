@@ -2,7 +2,17 @@ import { render, screen, waitFor } from '@testing-library/preact';
 import { act } from 'preact/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import type { Api } from '../src/api';
+import type { TokenProvider } from '../src/auth';
 import { Home } from '../src/screens/Home';
+
+const stubTokens: TokenProvider = {
+  kind: 'guest',
+  getToken: async () => 'tok',
+  onUnauthorized: async () => undefined,
+  getHandle: async () => null,
+  rename: async () => ({ ok: false }),
+  upgrade: { available: false, withEmail: async () => ({ ok: false }), setHandle: async () => ({ ok: false }) },
+};
 
 function stubApi(overrides: Partial<Api> = {}): Api {
   return {
@@ -19,7 +29,7 @@ describe('Play Now — 2-tap flow (G4)', () => {
     const api = stubApi();
     const navigate = vi.fn();
     const saveSession = vi.fn();
-    render(<Home api={api} navigate={navigate} session={null} saveSession={saveSession} />);
+    render(<Home api={api} tokens={stubTokens} navigate={navigate} session={null} saveSession={saveSession} />);
     act(() => {
       screen.getByText('Play now').click();
     });
@@ -31,7 +41,7 @@ describe('Play Now — 2-tap flow (G4)', () => {
 
   it('surfaces creation failures as friendly copy', async () => {
     const api = stubApi({ createTable: vi.fn(async () => ({ ok: false as const, error: 'rate_limited' as const })) });
-    render(<Home api={api} navigate={vi.fn()} session={null} saveSession={vi.fn()} />);
+    render(<Home api={api} tokens={stubTokens} navigate={vi.fn()} session={null} saveSession={vi.fn()} />);
     act(() => {
       screen.getByText('Play now').click();
     });
@@ -43,7 +53,7 @@ describe('Play with friends', () => {
   it('shows the three formats and creates a table with the chosen one', async () => {
     const api = stubApi();
     const navigate = vi.fn();
-    render(<Home api={api} navigate={navigate} session={null} saveSession={vi.fn()} />);
+    render(<Home api={api} tokens={stubTokens} navigate={navigate} session={null} saveSession={vi.fn()} />);
     act(() => {
       screen.getByText('Play with friends').click();
     });
@@ -60,7 +70,7 @@ describe('Join code', () => {
     const api = stubApi();
     const navigate = vi.fn();
     const saveSession = vi.fn();
-    render(<Home api={api} navigate={navigate} session={null} saveSession={saveSession} />);
+    render(<Home api={api} tokens={stubTokens} navigate={navigate} session={null} saveSession={saveSession} />);
     const input = screen.getByLabelText('Join with a code') as HTMLInputElement;
     act(() => {
       input.value = 'kj8m2p';
@@ -76,7 +86,7 @@ describe('Join code', () => {
 
   it('maps join errors to friendly copy', async () => {
     const api = stubApi({ joinTable: vi.fn(async () => ({ ok: false as const, error: 'no_such_table' as const })) });
-    render(<Home api={api} navigate={vi.fn()} session={null} saveSession={vi.fn()} />);
+    render(<Home api={api} tokens={stubTokens} navigate={vi.fn()} session={null} saveSession={vi.fn()} />);
     const input = screen.getByLabelText('Join with a code') as HTMLInputElement;
     act(() => {
       input.value = 'XXXXXX';
@@ -93,7 +103,13 @@ describe('rejoin banner (G2) + navigation entries', () => {
   it('shows "Return to your game" when a session exists and navigates to it', () => {
     const navigate = vi.fn();
     render(
-      <Home api={stubApi()} navigate={navigate} session={{ tableId: 'LIVE01', seat: 2 }} saveSession={vi.fn()} />,
+      <Home
+        api={stubApi()}
+        tokens={stubTokens}
+        navigate={navigate}
+        session={{ tableId: 'LIVE01', seat: 2 }}
+        saveSession={vi.fn()}
+      />,
     );
     const banner = screen.getByTestId('rejoin-banner');
     expect(banner.textContent).toContain('LIVE01');
@@ -105,7 +121,7 @@ describe('rejoin banner (G2) + navigation entries', () => {
 
   it('hides the banner without a session; ranked/how/profile entries navigate', () => {
     const navigate = vi.fn();
-    render(<Home api={stubApi()} navigate={navigate} session={null} saveSession={vi.fn()} />);
+    render(<Home api={stubApi()} tokens={stubTokens} navigate={navigate} session={null} saveSession={vi.fn()} />);
     expect(screen.queryByTestId('rejoin-banner')).toBeNull();
     act(() => screen.getByText('Short match queue').click());
     expect(navigate).toHaveBeenCalledWith({ name: 'queue', format: 3 });
@@ -116,7 +132,9 @@ describe('rejoin banner (G2) + navigation entries', () => {
   });
 
   it('reserves the ad-headroom zone (spec §9) without rendering ad content', () => {
-    const { container } = render(<Home api={stubApi()} navigate={vi.fn()} session={null} saveSession={vi.fn()} />);
+    const { container } = render(
+      <Home api={stubApi()} tokens={stubTokens} navigate={vi.fn()} session={null} saveSession={vi.fn()} />,
+    );
     expect(container.querySelector('.ad-headroom')).not.toBeNull();
     expect(container.querySelector('.ad-headroom')!.textContent).toBe('');
   });
