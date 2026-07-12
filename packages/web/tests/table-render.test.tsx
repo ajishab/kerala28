@@ -21,6 +21,11 @@ function renderTable(over: Partial<TableUiState>, props: Partial<Parameters<type
       onCueDone={noop}
       onToastExpire={noop}
       isOnline={() => true}
+      onRematch={noop}
+      onHomeAfterMatch={noop}
+      showSavePrompt={false}
+      onSaveStats={noop}
+      onDismissSave={noop}
       {...props}
     />,
   );

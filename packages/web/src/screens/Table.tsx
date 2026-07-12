@@ -2,9 +2,10 @@ import type { Move } from '@kerala28/engine';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { apiErrorCopy, type Api, type ApiErrorCode } from '../api';
 import type { TokenProvider } from '../auth';
+import { isFormat, type Format } from '../format';
 import { clientMove } from '../protocol';
 import type { Route } from '../router';
-import { loadSession, saveSession } from '../session';
+import { clearSession, loadSession, saveSession } from '../session';
 import type { GameSocket, SocketStatus } from '../socket';
 import { createStore, useStore } from '../store';
 import { initialTableState, reduceTable, type TableInput, type TableUiState } from '../tableStore';
@@ -13,6 +14,8 @@ import { BidSheet } from '../components/BidSheet';
 import { CallTrumpButton } from '../components/CallTrumpButton';
 import { ConnectionOverlay } from '../components/ConnectionOverlay';
 import { HandFan } from '../components/HandFan';
+import { HandResult } from '../components/HandResult';
+import { MatchEnd, SAVE_PROMPT_KEY } from '../components/MatchEnd';
 import { SeatBadge } from '../components/SeatBadge';
 import { StatusStrip } from '../components/StatusStrip';
 import { Toasts } from '../components/Toasts';
@@ -37,10 +40,12 @@ function statusToConn(st: SocketStatus): 'connecting' | 'open' | 'reconnecting' 
 }
 
 export function Table(props: TableProps) {
-  const { code, api, createSocket, navigate, now = Date.now } = props;
+  const { code, api, tokens, createSocket, navigate, now = Date.now } = props;
   const store = useMemo(() => createStore<TableUiState>(initialTableState), [code]);
   const sockRef = useRef<GameSocket | null>(null);
   const [joinError, setJoinError] = useState<ApiErrorCode | null>(null);
+  const [anonForPrompt, setAnonForPrompt] = useState<boolean | null>(null);
+  const [saveDismissed, setSaveDismissed] = useState(() => localStorage.getItem(SAVE_PROMPT_KEY) !== null);
 
   const dispatch = (input: TableInput): void => store.update((s) => reduceTable(s, input));
 
@@ -77,11 +82,44 @@ export function Table(props: TableProps) {
   }, [code]);
 
   const state = useStore(store);
+  const winner = state.view?.winner ?? null;
+
+  // "Save your stats?" gating: only the Supabase build (guest tokens have no
+  // upgrade path), only anonymous users, only after a completed match, with a
+  // persistent per-device dismiss.
+  useEffect(() => {
+    if (winner === null || !tokens.upgrade.available || anonForPrompt !== null || saveDismissed) return;
+    void api.getMe().then((r) => setAnonForPrompt(r.ok ? r.value.isAnonymous : false));
+  }, [winner]);
 
   const sendMove = (move: Move): void => {
     const s = store.get();
-    if (s.pending !== null || s.conn !== 'open') return; // input lock; never queued
+    if (s.pending !== null || s.conn !== 'open') return;
     if (sockRef.current?.send(clientMove(move))) dispatch({ kind: 'moveSent', move });
+  };
+
+  const rematch = async (): Promise<void> => {
+    const s = store.get();
+    const view = s.view;
+    if (view === null) return;
+    const fmt: Format = isFormat(view.target) ? view.target : 1; // target === format (createGame(format))
+    const wasBotGame = (s.seats ?? []).every((x) => x.seat === view.seat || x.isBot || !x.occupied);
+    clearSession();
+    const created = await api.createTable(fmt);
+    if (!created.ok) return;
+    saveSession({ tableId: created.value.tableId, seat: created.value.seat });
+    if (wasBotGame) await api.fillBots(created.value.tableId);
+    navigate({ name: 'table', code: created.value.tableId });
+  };
+
+  const homeAfterMatch = (): void => {
+    clearSession(); // the match is over — no stale rejoin banner
+    navigate({ name: 'home' });
+  };
+
+  const dismissSave = (): void => {
+    localStorage.setItem(SAVE_PROMPT_KEY, '1');
+    setSaveDismissed(true);
   };
 
   if (joinError !== null) {
@@ -108,6 +146,11 @@ export function Table(props: TableProps) {
       onTakeOver={() => sockRef.current?.reconnectNow()}
       onCueDone={(id) => dispatch({ kind: 'cueDone', id })}
       onToastExpire={(id) => dispatch({ kind: 'toastExpired', id })}
+      onRematch={() => void rematch()}
+      onHomeAfterMatch={homeAfterMatch}
+      showSavePrompt={tokens.upgrade.available && anonForPrompt === true && !saveDismissed}
+      onSaveStats={() => navigate({ name: 'profile' })}
+      onDismissSave={dismissSave}
       isOnline={props.isOnline}
       now={props.now}
     />
@@ -123,6 +166,11 @@ export interface TableViewProps {
   onTakeOver(): void;
   onCueDone(id: number): void;
   onToastExpire(id: number): void;
+  onRematch(): void;
+  onHomeAfterMatch(): void;
+  showSavePrompt: boolean;
+  onSaveStats(): void;
+  onDismissSave(): void;
   isOnline?: () => boolean;
   now?: () => number;
 }
@@ -197,6 +245,24 @@ export function TableView(props: TableViewProps) {
         />
       </div>
       <Toasts toasts={state.toasts} onExpire={onToastExpire} />
+      {view.winner === null && (
+        <HandResult
+          cue={state.cues.find((c) => c.event.type === 'hand_scored') ?? null}
+          seats={seats}
+          view={view}
+          onDismiss={onCueDone}
+        />
+      )}
+      {view.winner !== null && (
+        <MatchEnd
+          view={view}
+          showSavePrompt={props.showSavePrompt}
+          onRematch={props.onRematch}
+          onHome={props.onHomeAfterMatch}
+          onSaveStats={props.onSaveStats}
+          onDismissSave={props.onDismissSave}
+        />
+      )}
       {overlay}
     </main>
   );
