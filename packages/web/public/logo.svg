@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 220" role="img" aria-label="Kerala28.com">
+  <!-- Background -->
+  <rect x="0" y="0" width="680" height="220" rx="8" fill="#0E2A24"/>
+  <!-- Inner border -->
+  <rect x="10" y="10" width="660" height="200" rx="4" fill="none" stroke="#C9A227" stroke-width="2"/>
+
+  <!-- Fan of four cards (62x88, rx 7, cream faces, suit symbols only) -->
+  <g transform="translate(46,66) rotate(-18)">
+    <rect width="62" height="88" rx="7" fill="#F5EFE0" stroke="#C9A227" stroke-width="1.5"/>
+    <path fill="#B3202C" d="M31 57 C22 47 12 40 12 30 C12 22 18 17 24 17 C28 17 31 20 31 24 C31 20 34 17 38 17 C44 17 50 22 50 30 C50 40 40 47 31 57 Z"/>
+  </g>
+  <g transform="translate(76,57) rotate(-6)">
+    <rect width="62" height="88" rx="7" fill="#F5EFE0" stroke="#C9A227" stroke-width="1.5"/>
+    <polygon fill="#B3202C" points="31,22 46,43 31,64 16,43"/>
+  </g>
+  <g transform="translate(106,57) rotate(6)">
+    <rect width="62" height="88" rx="7" fill="#F5EFE0" stroke="#1B1B1B" stroke-width="1.5"/>
+    <path fill="#1B1B1B" d="M31 16 C38 26 48 33 48 42 C48 50 42 54 37 54 C34 54 32 52 31 50 C30 52 28 54 25 54 C20 54 14 50 14 42 C14 33 24 26 31 16 Z"/>
+    <rect x="28.5" y="52" width="5" height="13" fill="#1B1B1B"/>
+  </g>
+  <g transform="translate(136,66) rotate(18)">
+    <rect width="62" height="88" rx="7" fill="#F5EFE0" stroke="#1B1B1B" stroke-width="1.5"/>
+    <circle cx="31" cy="30" r="8" fill="#1B1B1B"/>
+    <circle cx="21" cy="47" r="8" fill="#1B1B1B"/>
+    <circle cx="41" cy="47" r="8" fill="#1B1B1B"/>
+    <rect x="28.5" y="50" width="5" height="14" fill="#1B1B1B"/>
+  </g>
+
+  <!-- Divider -->
+  <line x1="232" y1="42" x2="232" y2="178" stroke="#C9A227" stroke-width="1.5"/>
+
+  <!-- Wordmark -->
+  <text x="268" y="128" font-family="'Helvetica Neue', Arial, sans-serif" font-size="46" font-weight="400" letter-spacing="1"><tspan fill="#F5EFE0">Kerala</tspan><tspan fill="#C9A227">28</tspan><tspan fill="#F5EFE0">.com</tspan></text>
+</svg>
