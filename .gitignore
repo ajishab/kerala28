@@ -4,3 +4,5 @@ dist/
 .dev.vars
 .wrangler/
 .env.local
+packages/web/test-results/
+packages/web/playwright-report/

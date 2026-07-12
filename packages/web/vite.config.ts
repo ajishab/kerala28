@@ -8,6 +8,13 @@ import { defineConfig } from 'vite';
 //   K28_PROXY_TARGET=http://127.0.0.1:8787 pnpm -F @kerala28/web dev
 const proxyTarget = process.env.K28_PROXY_TARGET ?? 'https://kerala28-server.ajishab.workers.dev';
 
+// Shared by dev AND preview. Vite's preview.proxy defaults to server.proxy,
+// but the Playwright tier (playwright.config.ts webServer → `vite preview`)
+// depends on it, so it is stated explicitly rather than inherited.
+const apiProxy = {
+  '/api': { target: proxyTarget, changeOrigin: true, ws: true },
+};
+
 export default defineConfig({
   plugins: [preact()],
   build: {
@@ -23,8 +30,11 @@ export default defineConfig({
     },
   },
   server: {
-    proxy: {
-      '/api': { target: proxyTarget, changeOrigin: true, ws: true },
-    },
+    proxy: apiProxy,
+  },
+  preview: {
+    proxy: apiProxy,
+    port: 4173,
+    strictPort: true,
   },
 });
