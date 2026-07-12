@@ -35,4 +35,8 @@ describe('parseClientMsg', () => {
     expect(parseClientMsg(JSON.stringify({ type: 'emote', kind: 7 }))).toBeNull();
     expect(parseClientMsg(JSON.stringify({ type: 'emote', kind: null }))).toBeNull();
   });
+
+  it('accepts the bare rematch request', () => {
+    expect(parseClientMsg(JSON.stringify({ type: 'rematch' }))).toEqual({ type: 'rematch' });
+  });
 });

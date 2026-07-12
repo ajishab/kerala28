@@ -23,7 +23,8 @@ export type ClientMsg =
   | { type: 'move'; move: Move }
   | { type: 'resync' }
   | { type: 'ping' }
-  | { type: 'emote'; kind: EmoteKind };
+  | { type: 'emote'; kind: EmoteKind }
+  | { type: 'rematch' };
 
 export type ServerMsg =
   | { type: 'state'; v: number; view: SeatView; seats: SeatInfo[]; legal: Move[] }
@@ -32,7 +33,8 @@ export type ServerMsg =
   | { type: 'error'; v: number; code: string }
   | { type: 'matched'; v: number; tableId: string; seat: Seat }
   | { type: 'pong'; v: number }
-  | { type: 'emote'; v: number; seat: Seat; kind: EmoteKind };
+  | { type: 'emote'; v: number; seat: Seat; kind: EmoteKind }
+  | { type: 'rematch'; v: number; tableId: string };
 
 const MOVE_TYPES = new Set(['BID', 'PASS', 'REDEAL', 'SET_TRUMP', 'CALL_TRUMP', 'PLAY']);
 
@@ -50,6 +52,7 @@ export function parseClientMsg(data: string | ArrayBuffer): ClientMsg | null {
   const m = raw as Record<string, unknown>;
   if (m.type === 'resync') return { type: 'resync' };
   if (m.type === 'ping') return { type: 'ping' };
+  if (m.type === 'rematch') return { type: 'rematch' };
   if (m.type === 'emote' && typeof m.kind === 'string' && (EMOTE_KINDS as readonly string[]).includes(m.kind)) {
     return { type: 'emote', kind: m.kind as EmoteKind };
   }

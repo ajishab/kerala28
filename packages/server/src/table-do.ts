@@ -74,17 +74,21 @@ export class GameTable extends DurableObject<Env> {
    *  persisted (Global Constraint). Resets on DO hibernation/eviction, which
    *  at worst re-admits one early emote after a long-idle table wakes. */
   private emoteLast: Partial<Record<Seat, number>> = {};
+  /** Successor table created by the same-seats rematch primitive — set at
+   *  most once per finished match so concurrent taps are idempotent. */
+  private rematchTableId: string | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
-      const stored = await ctx.storage.get(['config', 'seats', 'state', 'seq', 'timers', 'flushedSeq']);
+      const stored = await ctx.storage.get(['config', 'seats', 'state', 'seq', 'timers', 'flushedSeq', 'rematchTableId']);
       this.config = (stored.get('config') as TableConfig | undefined) ?? null;
       this.seats = (stored.get('seats') as (StoredSeat | null)[] | undefined) ?? [null, null, null, null];
       this.state = (stored.get('state') as GameState | undefined) ?? null;
       this.seq = (stored.get('seq') as number | undefined) ?? 0;
       this.timers = (stored.get('timers') as Timers | undefined) ?? { reconnect: {} };
       this.flushedSeq = (stored.get('flushedSeq') as number | undefined) ?? 0;
+      this.rematchTableId = (stored.get('rematchTableId') as string | undefined) ?? null;
     });
   }
 
@@ -106,7 +110,7 @@ export class GameTable extends DurableObject<Env> {
       format?: unknown;
       rated?: unknown;
       timings?: { turnMs?: unknown; reconnectMs?: unknown };
-      players?: { playerId?: unknown; handle?: unknown; isAnonymous?: unknown }[];
+      players?: { playerId?: unknown; handle?: unknown; isAnonymous?: unknown; isBot?: unknown }[];
     };
     try {
       body = (await req.json()) as typeof body;
@@ -119,15 +123,21 @@ export class GameTable extends DurableObject<Env> {
     if (
       body.players &&
       (body.players.length !== 4 ||
-        body.players.some(
-          (p) => typeof p.playerId !== 'string' || typeof p.handle !== 'string' ||
-            (p.isAnonymous !== undefined && typeof p.isAnonymous !== 'boolean'),
+        body.players.some((p) =>
+          p.isBot === true
+            ? typeof p.handle !== 'string'
+            : typeof p.playerId !== 'string' ||
+              typeof p.handle !== 'string' ||
+              (p.isAnonymous !== undefined && typeof p.isAnonymous !== 'boolean'),
         ))
     ) {
       return Response.json({ error: 'bad_players' }, { status: 400 });
     }
-    if (body.players && new Set(body.players.map((p) => p.playerId)).size !== body.players.length) {
-      return Response.json({ error: 'bad_players' }, { status: 400 });
+    if (body.players) {
+      const humanIds = body.players.filter((p) => p.isBot !== true).map((p) => p.playerId);
+      if (new Set(humanIds).size !== humanIds.length) {
+        return Response.json({ error: 'bad_players' }, { status: 400 });
+      }
     }
     this.config = {
       tableId: body.tableId,
@@ -139,15 +149,27 @@ export class GameTable extends DurableObject<Env> {
       },
     };
     if (body.players) {
-      this.seats = body.players.map((p) => ({
-        playerId: p.playerId as string,
-        handle: p.handle as string,
-        connected: false,
-        isBot: false,
-        botControlled: false,
-        anon: p.isAnonymous !== false,
-        everConnected: false,
-      }));
+      this.seats = body.players.map((p) =>
+        p.isBot === true
+          ? {
+              playerId: null,
+              handle: p.handle as string,
+              connected: true,
+              isBot: true,
+              botControlled: false,
+              anon: false,
+              everConnected: true,
+            }
+          : {
+              playerId: p.playerId as string,
+              handle: p.handle as string,
+              connected: false,
+              isBot: false,
+              botControlled: false,
+              anon: p.isAnonymous !== false,
+              everConnected: false,
+            },
+      );
     }
     await this.persistSeats();
     if (this.seats.every((s) => s !== null) && !this.state) await this.startGame();
@@ -555,6 +577,10 @@ export class GameTable extends DurableObject<Env> {
       for (const sock of this.ctx.getWebSockets()) this.send(sock, out);
       return;
     }
+    if (msg.type === 'rematch') {
+      await this.handleRematch(ws);
+      return;
+    }
     if (msg.type === 'move') {
       const move = { ...msg.move, seat } as Move; // server-authoritative seat
       const error = await this.applyAndBroadcast(move);
@@ -566,6 +592,57 @@ export class GameTable extends DurableObject<Env> {
       await this.armTurnTimer();
       return;
     }
+  }
+
+  /** Same-seats rematch (research §4.4): valid only once the match is over.
+   *  Creates ONE successor table per finished match (idempotent across
+   *  concurrent taps) with identical seat assignments — humans keep their
+   *  exact seats via the /init players pre-seed, bot seats re-fill via isBot
+   *  placeholder entries — then announces it to every connected socket.
+   *  Never touches this table's game state or event log. */
+  private async handleRematch(ws: WebSocket): Promise<void> {
+    if (!this.config || !this.state || this.state.winner === null) {
+      this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: 'not_match_complete' });
+      return;
+    }
+    if (this.rematchTableId === null) {
+      // A human whose seat ended bot-controlled (or who never connected) is
+      // not coming back — same-seats is impossible; the client shows its
+      // explicit new-table fallback instead. Never silently reshuffle.
+      const humanGone = this.seats.some((s) => s !== null && !s.isBot && (s.botControlled || !s.everConnected));
+      if (humanGone) {
+        this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: 'rematch_unavailable' });
+        return;
+      }
+      const successorId = crypto.randomUUID(); // Matchmaker convention; the worker's table route accepts UUIDs
+      const players = SEATS.map((i) => {
+        const s = this.seats[i];
+        // A started match always has 4 seats; playerId is null only on bot
+        // seats (StoredSeat contract) — the null arm exists to narrow the type.
+        return s === null || s === undefined || s.isBot || s.playerId === null
+          ? { isBot: true as const, handle: s?.handle ?? (BOT_NAMES[i] ?? `Bot ${i}`) }
+          : { playerId: s.playerId, handle: s.handle, isAnonymous: s.anon };
+      });
+      const stub = this.env.GAME_TABLE.get(this.env.GAME_TABLE.idFromName(successorId));
+      const created = await stub.fetch('https://do/init', {
+        method: 'POST',
+        body: JSON.stringify({
+          tableId: successorId,
+          format: this.config.format,
+          rated: this.config.rated,
+          timings: this.config.timings,
+          players,
+        }),
+      });
+      if (!created.ok) {
+        this.send(ws, { type: 'error', v: PROTOCOL_VERSION, code: 'rematch_failed' });
+        return;
+      }
+      this.rematchTableId = successorId;
+      await this.ctx.storage.put('rematchTableId', successorId);
+    }
+    const msg: ServerMsg = { type: 'rematch', v: PROTOCOL_VERSION, tableId: this.rematchTableId };
+    for (const sock of this.ctx.getWebSockets()) this.send(sock, msg);
   }
 
   override async webSocketClose(ws: WebSocket): Promise<void> {
