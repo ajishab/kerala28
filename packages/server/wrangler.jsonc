@@ -55,14 +55,11 @@
         "not_found_handling": "single-page-application",
         "run_worker_first": ["/api/*", "/health"]
       }
-      // Custom domains — UNCOMMENT after the owner completes the
-      // kerala28.com zone onboarding (Task 7 Owner checklist), then run
-      // `pnpm run deploy`. Deploying these before the zone is active on
-      // account 1f563a145ab9a212307dfcaab7ee3724 fails.
-      // ,"routes": [
-      //   { "pattern": "kerala28.com", "custom_domain": true },
-      //   { "pattern": "www.kerala28.com", "custom_domain": true }
-      // ]
+      // Custom domains (zone onboarded + NS delegated 2026-07-12).
+      ,"routes": [
+        { "pattern": "kerala28.com", "custom_domain": true },
+        { "pattern": "www.kerala28.com", "custom_domain": true }
+      ]
     },
     "staging": {
       "name": "kerala28-server-staging",
