@@ -1,10 +1,11 @@
 {
   // DELIBERATELY NOT "kerala28-server": the top-level (default) environment
-  // name must never collide with the production Worker's. With multiple
-  // environments defined, a bare `wrangler deploy` (no --env) only WARNS and
-  // then proceeds against the top-level environment (verified live on
-  // wrangler 4.110.0) — a colliding name would silently redeploy the live
-  // production Worker. With this distinct name, a bare deploy at worst
+  // name must never collide with env.production's. With multiple environments
+  // defined, a bare `wrangler deploy` (no --env) only WARNS and then proceeds
+  // against the top-level environment (verified live on wrangler 4.110.0) —
+  // a colliding name would silently redeploy the live production Worker with
+  // NO assets (PWA dark: the JSON 404 owns every non-/api path) and no
+  // custom-domain routes. With this distinct name, a bare deploy at worst
   // creates a harmless throwaway kerala28-server-dev Worker; production is
   // unreachable without an explicit `--env production`.
   "name": "kerala28-server-dev",
@@ -13,9 +14,11 @@
   "account_id": "1f563a145ab9a212307dfcaab7ee3724",
 
   // Top-level environment = local dev (`wrangler dev`) and the vitest
-  // workers pool (vitest.config.ts wrangler.configPath). Deploys go through
-  // the root scripts ONLY — never run bare `wrangler deploy`:
-  //   pnpm run deploy:staging   (kerala28-server-staging: API only, DB-less)
+  // workers pool (vitest.config.ts wrangler.configPath). NO assets here:
+  // tests and `wrangler dev` stay API-only and never require ../web/dist.
+  // Deploys go through the root scripts ONLY — never run bare `wrangler deploy`:
+  //   pnpm run deploy           (production: PWA assets + API)
+  //   pnpm run deploy:staging   (staging: API only, DB-less)
   "durable_objects": {
     "bindings": [
       { "name": "GAME_TABLE", "class_name": "GameTable" },
@@ -28,6 +31,39 @@
     { "tag": "v1", "new_sqlite_classes": ["GameTable", "Matchmaker"] }
   ],
   "env": {
+    "production": {
+      // Same name as the long-deployed Worker: --env production deploys to
+      // the EXISTING kerala28-server. Its secrets (DEV_AUTH_SECRET,
+      // SUPABASE_URL, SUPABASE_SERVICE_KEY) persist across deploys.
+      "name": "kerala28-server",
+      // Non-inheritable: DO bindings must be redeclared per environment.
+      "durable_objects": {
+        "bindings": [
+          { "name": "GAME_TABLE", "class_name": "GameTable" },
+          { "name": "MATCHMAKER", "class_name": "Matchmaker" }
+        ]
+      },
+      // The PWA: packages/web/dist served from this same Worker — same
+      // origin as /api, so CORS is never implemented anywhere (spec §2/§9,
+      // amended). Assets are matched FIRST for every path EXCEPT the
+      // run_worker_first globs, which always reach the fetch handler: the
+      // WS upgrade paths under /api/ can never be shadowed by a file, and
+      // unmatched /api/* still gets worker.ts's JSON 404. Any other unknown
+      // path serves index.html (SPA fallback; the hash router needs only '/').
+      "assets": {
+        "directory": "../web/dist",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*", "/health"]
+      }
+      // Custom domains — UNCOMMENT after the owner completes the
+      // kerala28.com zone onboarding (Task 7 Owner checklist), then run
+      // `pnpm run deploy`. Deploying these before the zone is active on
+      // account 1f563a145ab9a212307dfcaab7ee3724 fails.
+      // ,"routes": [
+      //   { "pattern": "kerala28.com", "custom_domain": true },
+      //   { "pattern": "www.kerala28.com", "custom_domain": true }
+      // ]
+    },
     "staging": {
       "name": "kerala28-server-staging",
       // SUPABASE_URL alone lets staging verify real Supabase JWTs (JWKS
@@ -37,7 +73,6 @@
       // BOTH vars, so without the key every persistence path is a no-op and
       // no dev/e2e/CI run can ever write to the production database.
       "vars": { "SUPABASE_URL": "https://ltpsgndxoyqoojrrqmer.supabase.co" },
-      // Non-inheritable: DO bindings must be redeclared per environment.
       "durable_objects": {
         "bindings": [
           { "name": "GAME_TABLE", "class_name": "GameTable" },

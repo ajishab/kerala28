@@ -6,6 +6,7 @@
     "test": "vitest run && pnpm --filter @kerala28/server test && pnpm --filter @kerala28/web test",
     "test:watch": "vitest",
     "typecheck": "pnpm -r --if-present typecheck",
+    "deploy": "pnpm --filter @kerala28/web build && pnpm --filter @kerala28/server exec wrangler deploy --env production",
     "deploy:staging": "pnpm --filter @kerala28/server exec wrangler deploy --env staging"
   },
   "devDependencies": {
