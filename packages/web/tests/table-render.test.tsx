@@ -15,6 +15,8 @@ function renderTable(over: Partial<TableUiState>, props: Partial<Parameters<type
       state={uiState(over)}
       code="ABC234"
       onMove={noop}
+      onSendEmote={() => true}
+      onEmoteDone={noop}
       onFillBots={noop}
       onLeave={noop}
       onTakeOver={noop}

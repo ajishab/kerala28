@@ -1,13 +1,26 @@
-import type { SeatInfo } from '../protocol';
+import { useEffect } from 'preact/hooks';
+import type { EmoteKind, SeatInfo } from '../protocol';
+import { EMOTE_GLYPH } from './EmotePicker';
+
+/** How long an emote bubble stays visible before auto-clearing. */
+export const EMOTE_MS = 2_500;
 
 export interface SeatBadgeProps {
   info: SeatInfo;
   cards: number;
   isTurn: boolean;
   isSelf: boolean;
+  /** Newest emote cue for this seat; null renders the empty reserved slot. */
+  emote: { id: number; kind: EmoteKind } | null;
+  onEmoteDone(id: number): void;
 }
 
-export function SeatBadge({ info, cards, isTurn, isSelf }: SeatBadgeProps) {
+export function SeatBadge({ info, cards, isTurn, isSelf, emote, onEmoteDone }: SeatBadgeProps) {
+  useEffect(() => {
+    if (emote === null) return;
+    const id = setTimeout(() => onEmoteDone(emote.id), EMOTE_MS);
+    return () => clearTimeout(id);
+  }, [emote?.id]);
   const chip = !info.occupied
     ? 'open seat'
     : info.isBot
@@ -26,7 +39,14 @@ export function SeatBadge({ info, cards, isTurn, isSelf }: SeatBadgeProps) {
       <span class="seat-name">{isSelf ? 'You' : info.handle}</span>
       {chip !== null && <span class="seat-chip">{chip}</span>}
       {!isSelf && info.occupied && <span class="seat-count">{cards} cards</span>}
-      <span class="emote-slot" /> {/* reserved mount point: emote UI lands via the companion v1-completion plan (server protocol addition first) */}
+      <span
+        class="emote-slot"
+        data-testid={`emote-slot-${info.seat}`}
+        role={emote !== null ? 'img' : undefined}
+        aria-label={emote !== null ? `${isSelf ? 'You' : info.handle} reacts: ${emote.kind}` : undefined}
+      >
+        {emote !== null ? EMOTE_GLYPH[emote.kind] : null}
+      </span>
     </div>
   );
 }

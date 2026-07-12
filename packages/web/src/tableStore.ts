@@ -1,5 +1,5 @@
 import type { GameEvent, Move, Seat, SeatView } from '@kerala28/engine';
-import { PROTOCOL_VERSION, type SeatInfo, type ServerMsg } from './protocol';
+import { PROTOCOL_VERSION, type EmoteKind, type SeatInfo, type ServerMsg } from './protocol';
 
 /** The correctness core: one pure reducer. Laws L1–L6 (see tests) keep every
  *  realtime failure mode — zombie sockets, missed frames, rejected moves,
@@ -10,9 +10,19 @@ import { PROTOCOL_VERSION, type SeatInfo, type ServerMsg } from './protocol';
 export const MAX_CUES = 20;
 export const RECONNECT_PILL_DELAY_MS = 1_500;
 
+/** Hard cap on the emote lane. Newest-per-seat replacement bounds it at 4 in
+ *  practice; the slice is a belt-and-braces drop-oldest guarantee. */
+export const MAX_EMOTES = 8;
+
 export interface Cue {
   id: number;
   event: GameEvent;
+}
+
+export interface EmoteCue {
+  id: number;
+  seat: Seat;
+  kind: EmoteKind;
 }
 
 export interface ToastItem {
@@ -31,6 +41,7 @@ export interface TableUiState {
   legal: Move[];
   pending: Move | null;
   cues: Cue[];
+  emotes: EmoteCue[];
   toasts: ToastItem[];
   turnAnchor: { seat: Seat; at: number } | null;
   protocolSkew: boolean;
@@ -46,6 +57,7 @@ export const initialTableState: TableUiState = {
   legal: [],
   pending: null,
   cues: [],
+  emotes: [],
   toasts: [],
   turnAnchor: null,
   protocolSkew: false,
@@ -57,6 +69,7 @@ export type TableInput =
   | { kind: 'conn'; epoch: number; at: number; status: 'connecting' | 'open' | 'reconnecting' | 'replaced' | 'closed' }
   | { kind: 'moveSent'; move: Move }
   | { kind: 'cueDone'; id: number }
+  | { kind: 'emoteDone'; id: number }
   | { kind: 'toastExpired'; id: number };
 
 export function reduceTable(s: TableUiState, input: TableInput): TableUiState {
@@ -97,6 +110,8 @@ export function reduceTable(s: TableUiState, input: TableInput): TableUiState {
       return { ...s, pending: input.move };
     case 'cueDone':
       return { ...s, cues: s.cues.filter((c) => c.id !== input.id) };
+    case 'emoteDone':
+      return { ...s, emotes: s.emotes.filter((e) => e.id !== input.id) };
     case 'toastExpired':
       return { ...s, toasts: s.toasts.filter((t) => t.id !== input.id) };
   }
@@ -147,6 +162,15 @@ function applyMsg(s: TableUiState, msg: ServerMsg, at: number): TableUiState {
       return protocolSkew === s.protocolSkew ? s : { ...s, protocolSkew };
     case 'matched':
       return s; // queue-only frame; ignore on a table socket
+    case 'emote': {
+      // Ephemeral cue only (Global Constraint): view/seats/legal/pending are
+      // untouched. Newest-per-seat replacement — SeatBadge shows one bubble
+      // per seat, so a superseded cue must not resurrect after the newer
+      // one's auto-clear.
+      const cue: EmoteCue = { id: s.nextId, seat: msg.seat, kind: msg.kind };
+      const emotes = [...s.emotes.filter((e) => e.seat !== msg.seat), cue].slice(-MAX_EMOTES);
+      return { ...s, protocolSkew, emotes, nextId: s.nextId + 1 };
+    }
   }
 }
 

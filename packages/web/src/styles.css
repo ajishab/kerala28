@@ -78,7 +78,7 @@ h1, h2 { margin: 0.2em 0; }
 .seat-badge.turn { border-color: var(--glow); box-shadow: 0 0 12px var(--glow); }
 .seat-chip { background: rgba(255,255,255,0.15); border-radius: 999px; padding: 1px 8px; font-size: 0.7rem; }
 .seat-count { color: var(--paper-dim); font-size: 0.75rem; }
-.emote-slot { min-height: 4px; }  /* reserved mount point: emote UI lands via the companion v1-completion plan (needs the server protocol addition first) */
+.emote-slot { min-height: 1.3rem; font-size: 1.15rem; line-height: 1; }
 
 .trick-area { position: relative; height: 100%; min-height: 170px; }
 .trick-card { position: absolute; }
@@ -90,6 +90,13 @@ h1, h2 { margin: 0.2em 0; }
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
   background: rgba(0,0,0,0.75); border-radius: var(--radius); padding: 6px 14px; white-space: nowrap;
 }
+
+.emote-picker { display: flex; gap: 8px; justify-content: center; padding: 2px 0; }
+.emote-btn {
+  min-width: 44px; min-height: 44px; font-size: 1.3rem;
+  background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: var(--radius);
+}
+.emote-btn:disabled { opacity: 0.4; cursor: default; }
 
 .status-strip {
   display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center;

@@ -45,6 +45,8 @@ export function HowToPlay({ navigate }: HowToPlayProps) {
             state={state}
             code="LESSON"
             onMove={noop}
+            onSendEmote={() => false}
+            onEmoteDone={noop}
             onFillBots={noop}
             onLeave={noop}
             onTakeOver={noop}

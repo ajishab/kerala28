@@ -6,6 +6,11 @@ import type { GameEvent, Move, Seat, SeatView } from '@kerala28/engine';
 export const PROTOCOL_VERSION = 1;
 export const MAX_MSG_BYTES = 4096;
 
+/** Fixed emote vocabulary (spec §1.6/§4): a closed 6-kind enum is the ONLY
+ *  in-game communication channel — no free-form text can ever cross the wire. */
+export const EMOTE_KINDS = ['clap', 'laugh', 'cry', 'angry', 'wow', 'nice'] as const;
+export type EmoteKind = (typeof EMOTE_KINDS)[number];
+
 /** Public seat descriptor — never contains playerId or any card data. */
 export interface SeatInfo {
   seat: Seat;
@@ -17,7 +22,11 @@ export interface SeatInfo {
   botControlled: boolean;
 }
 
-export type ClientMsg = { type: 'move'; move: Move } | { type: 'resync' } | { type: 'ping' };
+export type ClientMsg =
+  | { type: 'move'; move: Move }
+  | { type: 'resync' }
+  | { type: 'ping' }
+  | { type: 'emote'; kind: EmoteKind };
 
 export type ServerMsg =
   | { type: 'state'; v: number; view: SeatView; seats: SeatInfo[]; legal: Move[] }
@@ -25,10 +34,13 @@ export type ServerMsg =
   | { type: 'seats'; v: number; seats: SeatInfo[] }
   | { type: 'error'; v: number; code: string }
   | { type: 'matched'; v: number; tableId: string; seat: Seat }
-  | { type: 'pong'; v: number };
+  | { type: 'pong'; v: number }
+  | { type: 'emote'; v: number; seat: Seat; kind: EmoteKind };
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
 const isSeat = (x: unknown): x is Seat => x === 0 || x === 1 || x === 2 || x === 3;
+const isEmoteKind = (x: unknown): x is EmoteKind =>
+  typeof x === 'string' && (EMOTE_KINDS as readonly string[]).includes(x);
 
 function isSeatInfoArray(x: unknown): boolean {
   return Array.isArray(x) && x.every((s) => isObj(s) && isSeat(s.seat) && typeof s.handle === 'string');
@@ -64,6 +76,8 @@ export function parseServerMsg(data: unknown): ServerMsg | null {
       return typeof raw.tableId === 'string' && isSeat(raw.seat) ? (raw as unknown as ServerMsg) : null;
     case 'pong':
       return raw as unknown as ServerMsg;
+    case 'emote':
+      return isSeat(raw.seat) && isEmoteKind(raw.kind) ? (raw as unknown as ServerMsg) : null;
     default:
       return null;
   }
@@ -75,3 +89,4 @@ export function parseServerMsg(data: unknown): ServerMsg | null {
 export const clientMove = (move: Move): string => JSON.stringify({ type: 'move', move } satisfies ClientMsg);
 export const clientResync = (): string => JSON.stringify({ type: 'resync' } satisfies ClientMsg);
 export const clientPing = (): string => JSON.stringify({ type: 'ping' } satisfies ClientMsg);
+export const clientEmote = (kind: EmoteKind): string => JSON.stringify({ type: 'emote', kind } satisfies ClientMsg);

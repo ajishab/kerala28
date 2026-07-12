@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientMove, clientPing, clientResync, parseServerMsg } from '../src/protocol';
+import { clientEmote, clientMove, clientPing, clientResync, parseServerMsg } from '../src/protocol';
 
 const frame = (o: unknown): string => JSON.stringify(o);
 
@@ -32,6 +32,10 @@ describe('parseServerMsg accepts all six variants', () => {
   it('keeps a mismatched v (the reducer latches protocolSkew from it)', () => {
     expect(parseServerMsg(frame({ type: 'pong', v: 2 }))).toEqual({ type: 'pong', v: 2 });
   });
+  it('emote', () => {
+    const m = parseServerMsg(frame({ type: 'emote', v: 1, seat: 2, kind: 'clap' }));
+    expect(m).toEqual({ type: 'emote', v: 1, seat: 2, kind: 'clap' });
+  });
 });
 
 describe('parseServerMsg rejects garbage', () => {
@@ -48,6 +52,9 @@ describe('parseServerMsg rejects garbage', () => {
     ['seats with bad seat entries', frame({ type: 'seats', v: 1, seats: [{ seat: 9 }] })],
     ['error without code', frame({ type: 'error', v: 1 })],
     ['matched with bad seat', frame({ type: 'matched', v: 1, tableId: 't', seat: 4 })],
+    ['emote with a free-form kind', frame({ type: 'emote', v: 1, seat: 2, kind: 'hello there' })],
+    ['emote with a bad seat', frame({ type: 'emote', v: 1, seat: 9, kind: 'clap' })],
+    ['emote without a kind', frame({ type: 'emote', v: 1, seat: 2 })],
   ])('%s → null', (_name, data) => {
     expect(parseServerMsg(data)).toBeNull();
   });
@@ -62,5 +69,8 @@ describe('client frame builders emit exact wire JSON', () => {
   it('resync and ping', () => {
     expect(clientResync()).toBe('{"type":"resync"}');
     expect(clientPing()).toBe('{"type":"ping"}');
+  });
+  it('emote', () => {
+    expect(clientEmote('nice')).toBe('{"type":"emote","kind":"nice"}');
   });
 });

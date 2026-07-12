@@ -1,9 +1,9 @@
-import type { Move } from '@kerala28/engine';
+import type { Move, Seat } from '@kerala28/engine';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { apiErrorCopy, type Api, type ApiErrorCode } from '../api';
 import type { TokenProvider } from '../auth';
 import { isFormat, type Format } from '../format';
-import { clientMove } from '../protocol';
+import { clientEmote, clientMove, type EmoteKind } from '../protocol';
 import type { Route } from '../router';
 import { clearSession, loadSession, saveSession } from '../session';
 import type { GameSocket, SocketStatus } from '../socket';
@@ -14,6 +14,7 @@ import { gateStore, maybeReloadForSkew } from '../sw-register';
 import { BidSheet } from '../components/BidSheet';
 import { CallTrumpButton } from '../components/CallTrumpButton';
 import { ConnectionOverlay } from '../components/ConnectionOverlay';
+import { EmotePicker } from '../components/EmotePicker';
 import { HandFan } from '../components/HandFan';
 import { HandResult } from '../components/HandResult';
 import { MatchEnd, SAVE_PROMPT_KEY } from '../components/MatchEnd';
@@ -108,6 +109,15 @@ export function Table(props: TableProps) {
     if (sockRef.current?.send(clientMove(move))) dispatch({ kind: 'moveSent', move });
   };
 
+  /** Fire-and-forget: no pending lock (an emote is not a move), but never
+   *  send on a socket that is not open. Returns whether it went out so the
+   *  picker only starts its cooldown on a real send. */
+  const sendEmote = (kind: EmoteKind): boolean => {
+    const s = store.get();
+    if (s.conn !== 'open') return false;
+    return sockRef.current?.send(clientEmote(kind)) ?? false;
+  };
+
   const rematch = async (): Promise<void> => {
     const s = store.get();
     const view = s.view;
@@ -151,6 +161,8 @@ export function Table(props: TableProps) {
       state={state}
       code={code}
       onMove={sendMove}
+      onSendEmote={sendEmote}
+      onEmoteDone={(id) => dispatch({ kind: 'emoteDone', id })}
       onFillBots={() => void props.api.fillBots(code)}
       onLeave={() => navigate({ name: 'home' })}
       onTakeOver={() => sockRef.current?.reconnectNow()}
@@ -171,6 +183,8 @@ export interface TableViewProps {
   state: TableUiState;
   code: string;
   onMove(move: Move): void;
+  onSendEmote(kind: EmoteKind): boolean;
+  onEmoteDone(id: number): void;
   onFillBots(): void;
   onLeave(): void;
   onTakeOver(): void;
@@ -212,6 +226,10 @@ export function TableView(props: TableViewProps) {
   }
 
   const self = view.seat;
+  const emoteFor = (seat: Seat) => {
+    const cue = state.emotes.find((e) => e.seat === seat) ?? null; // newest-per-seat: at most one entry
+    return cue === null ? null : { id: cue.id, kind: cue.kind };
+  };
   const badge = (pos: TablePos) => {
     const seat = seatAt(self, pos);
     const info = seats?.find((s) => s.seat === seat) ?? null;
@@ -222,6 +240,8 @@ export function TableView(props: TableViewProps) {
         cards={view.handCounts[seat]}
         isTurn={view.turn === seat && view.phase !== 'match_complete'}
         isSelf={seat === self}
+        emote={emoteFor(seat)}
+        onEmoteDone={props.onEmoteDone}
       />
     );
   };
@@ -253,6 +273,7 @@ export function TableView(props: TableViewProps) {
           myTrumpCard={view.myTrumpCard}
           onPlay={(card) => onMove({ type: 'PLAY', seat: self, card })}
         />
+        <EmotePicker onEmote={props.onSendEmote} />
       </div>
       <Toasts toasts={state.toasts} onExpire={onToastExpire} />
       {view.winner === null && (
