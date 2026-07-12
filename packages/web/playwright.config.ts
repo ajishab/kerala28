@@ -55,7 +55,13 @@ export default defineConfig({
         // "network problem" instead of a live table. Overriding VITE_API_URL to
         // empty for just this build restores the intended same-origin
         // proxy-through-preview path this plan documents.
-        command: 'VITE_API_URL= pnpm build && pnpm preview',
+        // Supabase vars are also blanked to force the guest auth path:
+        // repeated e2e runs against the Supabase-configured build got
+        // rate-limited by Supabase anonymous sign-ins (429 on
+        // /auth/v1/signup) and polluted auth.users with throwaway
+        // identities — the identity path is orthogonal to every UI flow
+        // this suite covers.
+        command: 'VITE_API_URL= VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= pnpm build && pnpm preview',
         url: 'http://127.0.0.1:4173/',
         reuseExistingServer: process.env.CI === undefined,
         timeout: 180_000,
