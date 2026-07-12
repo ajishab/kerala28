@@ -59,6 +59,8 @@ export function HowToPlay({ navigate }: HowToPlayProps) {
             onSaveStats={noop}
             onDismissSave={noop}
             isOnline={() => true}
+            soundOn={false}
+            onToggleSound={noop}
           />
         </div>
       ) : (

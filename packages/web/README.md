@@ -38,7 +38,8 @@ Mobile-first PWA for Kerala28. Vite + Preact + TypeScript. Runtime deps:
 - Tokens are never logged; guest record in `k28.guest.v1`, session
   `{tableId, seat}` in `k28.session.v1` (localStorage — app-kill resume).
 - localStorage keys owned by this package: `k28.guest.v1`, `k28.session.v1`,
-  `k28.calltrump.v1`, `k28.saveprompt.v1`.
+  `k28.calltrump.v1`, `k28.saveprompt.v1`, `k28.sound.v1` (sound toggle,
+  default off).
 
 ## Tracked v1-completion dependencies
 

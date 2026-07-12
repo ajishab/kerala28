@@ -10,6 +10,7 @@ import type { GameSocket, SocketStatus } from '../socket';
 import { createStore, useStore } from '../store';
 import { initialTableState, reduceTable, type TableInput, type TableUiState } from '../tableStore';
 import { seatAt, type TablePos } from '../seats';
+import { defaultSoundPlayer, soundForEvent, type SoundPlayer } from '../sound';
 import { gateStore, maybeReloadForSkew } from '../sw-register';
 import { BidSheet } from '../components/BidSheet';
 import { CallTrumpButton } from '../components/CallTrumpButton';
@@ -35,6 +36,8 @@ export interface TableProps {
   navigate(r: Route): void;
   now?: () => number;
   isOnline?: () => boolean;
+  /** Injected in tests; defaults to the app-wide WebAudio player. */
+  sound?: SoundPlayer;
 }
 
 function statusToConn(st: SocketStatus): 'connecting' | 'open' | 'reconnecting' | 'replaced' | 'closed' {
@@ -45,6 +48,12 @@ function statusToConn(st: SocketStatus): 'connecting' | 'open' | 'reconnecting' 
 export function Table(props: TableProps) {
   const { code, api, tokens, createSocket, navigate, now = Date.now } = props;
   const store = useMemo(() => createStore<TableUiState>(initialTableState), [code]);
+  const sound = props.sound ?? defaultSoundPlayer();
+  const [soundOn, setSoundOn] = useState(() => sound.enabled());
+  const toggleSound = (): void => {
+    sound.setEnabled(!sound.enabled());
+    setSoundOn(sound.enabled());
+  };
   const sockRef = useRef<GameSocket | null>(null);
   const [joinError, setJoinError] = useState<ApiErrorCode | null>(null);
   const [anonForPrompt, setAnonForPrompt] = useState<boolean | null>(null);
@@ -68,7 +77,15 @@ export function Table(props: TableProps) {
       if (disposed) return;
       const sock = createSocket(code);
       sockRef.current = sock;
-      sock.onMessage = (msg, epoch) => dispatch({ kind: 'msg', epoch, at: now(), msg });
+      sock.onMessage = (msg, epoch) => {
+        dispatch({ kind: 'msg', epoch, at: now(), msg });
+        if (msg.type === 'events') {
+          for (const e of msg.events) {
+            const kind = soundForEvent(e);
+            if (kind !== null) sound.play(kind); // ephemeral side-channel — reducer untouched
+          }
+        }
+      };
       sock.onStatus = (st) => dispatch({ kind: 'conn', epoch: st.epoch, at: now(), status: statusToConn(st) });
       sock.connect();
     })();
@@ -204,6 +221,8 @@ export function Table(props: TableProps) {
       onDismissSave={dismissSave}
       isOnline={props.isOnline}
       now={props.now}
+      soundOn={soundOn}
+      onToggleSound={toggleSound}
     />
   );
 }
@@ -227,6 +246,8 @@ export interface TableViewProps {
   onDismissSave(): void;
   isOnline?: () => boolean;
   now?: () => number;
+  soundOn: boolean;
+  onToggleSound(): void;
 }
 
 export function TableView(props: TableViewProps) {
@@ -293,6 +314,14 @@ export function TableView(props: TableViewProps) {
       <div class="table-tools">
         <button class="tool-btn" data-testid="history-open" onClick={() => setHistoryOpen(true)}>
           History
+        </button>
+        <button
+          class="tool-btn"
+          data-testid="sound-toggle"
+          aria-pressed={props.soundOn ? 'true' : 'false'}
+          onClick={props.onToggleSound}
+        >
+          {props.soundOn ? 'Sound on' : 'Sound off'}
         </button>
       </div>
       {view.phase === 'bidding' && <BidSheet legal={state.legal} highBid={view.highBid} onMove={onMove} />}

@@ -79,6 +79,8 @@ describe('TableView history entry point', () => {
         onSaveStats={noop}
         onDismissSave={noop}
         isOnline={() => true}
+        soundOn={false}
+        onToggleSound={noop}
       />,
     );
     expect(screen.queryByTestId('history-sheet')).toBeNull();

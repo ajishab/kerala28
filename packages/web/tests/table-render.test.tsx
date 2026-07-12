@@ -29,6 +29,8 @@ function renderTable(over: Partial<TableUiState>, props: Partial<Parameters<type
       showSavePrompt={false}
       onSaveStats={noop}
       onDismissSave={noop}
+      soundOn={false}
+      onToggleSound={noop}
       {...props}
     />,
   );
