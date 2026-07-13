@@ -286,7 +286,7 @@ h1, h2 { margin: 0.2em 0; }
 .tool-btn {
   background: var(--well); color: var(--paper-dim);
   border: 1px solid var(--kasavu-line); border-radius: var(--radius-pill);
-  padding: 4px 12px; min-height: 32px;
+  padding: 4px 12px; min-height: 44px;
   font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em;
 }
 .tool-btn[aria-pressed='true'] { color: var(--accent-ink); background: var(--glow); border-color: var(--brass); }
