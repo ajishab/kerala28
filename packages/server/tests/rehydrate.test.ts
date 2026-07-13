@@ -14,7 +14,7 @@ const legacySeat = {
 
 describe('legacy seat rehydration (mid-flight redeploy)', () => {
   it('defaults a missing everConnected to true — a legacy human seat is never an abandoner', () => {
-    expect(rehydrateSeat(legacySeat)).toEqual({ ...legacySeat, everConnected: true });
+    expect(rehydrateSeat(legacySeat)).toEqual({ ...legacySeat, everConnected: true, resigned: false });
   });
 
   it('preserves an explicit everConnected: false (post-field seat that never showed up)', () => {
@@ -27,5 +27,10 @@ describe('legacy seat rehydration (mid-flight redeploy)', () => {
 
   it('passes empty seats through', () => {
     expect(rehydrateSeat(null)).toBeNull();
+  });
+
+  it('legacy seats without `resigned` rehydrate to false — a redeploy never brands a seated human a resigner', () => {
+    const legacy = { playerId: 'p', handle: 'H', connected: true, isBot: false, botControlled: false, anon: true, everConnected: true };
+    expect(rehydrateSeat(legacy)).toMatchObject({ resigned: false, everConnected: true });
   });
 });

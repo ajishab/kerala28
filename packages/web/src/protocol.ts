@@ -20,6 +20,11 @@ export interface SeatInfo {
   isBot: boolean;
   /** Human seat currently driven by the bot (disconnect takeover). */
   botControlled: boolean;
+  /** Human seat permanently handed to the bot for this match (explicit
+   *  resign — never reversible, unlike a disconnect takeover). Optional and
+   *  additive: PROTOCOL_VERSION stays 1 because old clients' shape guards
+   *  check known fields positively and ignore unknown ones. */
+  resigned?: boolean;
 }
 
 export type ClientMsg =

@@ -43,11 +43,19 @@ interface StoredSeat {
    *  false until their first handleWs. Distinguishes "never showed up" from
    *  "connected, then disconnected" for abandonment purposes. */
   everConnected: boolean;
+  /** Explicit resign (2026-07-13 account-session work): permanent for this
+   *  match. Sets botControlled alongside it so the abandonment snapshot and
+   *  the rematch humanGone gate apply unchanged; this flag's only job is
+   *  making the takeover irreversible — handleWs refuses reclaim. */
+  resigned: boolean;
 }
 
-/** Persisted-seat shape across deploys: seats written by a build that
- *  predates `everConnected` (pre-2026-07-11 abandonment work) lack the field. */
-type LegacyStoredSeat = Omit<StoredSeat, 'everConnected'> & { everConnected?: boolean };
+/** Persisted-seat shape across deploys: seats may predate `everConnected`
+ *  (pre-2026-07-11) and/or `resigned` (pre-2026-07-13). */
+type LegacyStoredSeat = Omit<StoredSeat, 'everConnected' | 'resigned'> & {
+  everConnected?: boolean;
+  resigned?: boolean;
+};
 
 /** Rehydration default for legacy seats: `everConnected ?? true`. A legacy
  *  seat can only have been persisted mid-game by the previous deploy, so
@@ -55,7 +63,7 @@ type LegacyStoredSeat = Omit<StoredSeat, 'everConnected'> & { everConnected?: bo
  *  seated human into an abandoner (finalizeMatch samples `!s.everConnected`)
  *  or block same-seats rematch (`humanGone` uses the same predicate). */
 export function rehydrateSeat(s: LegacyStoredSeat | null): StoredSeat | null {
-  return s === null ? null : { ...s, everConnected: s.everConnected ?? true };
+  return s === null ? null : { ...s, everConnected: s.everConnected ?? true, resigned: s.resigned ?? false };
 }
 
 interface Timers {
@@ -130,6 +138,7 @@ export class GameTable extends DurableObject<Env> {
     if (req.method === 'POST' && url.pathname === '/init') return this.handleInit(req);
     if (req.method === 'POST' && url.pathname === '/join') return this.handleJoin(req);
     if (req.method === 'POST' && url.pathname === '/fill-bots') return this.handleFillBots(req);
+    if (req.method === 'POST' && url.pathname === '/resign') return this.handleResign(req);
     if (req.method === 'GET' && url.pathname === '/ws') return this.handleWs(req);
     return Response.json({ error: 'not_found' }, { status: 404 });
   }
@@ -193,6 +202,7 @@ export class GameTable extends DurableObject<Env> {
               botControlled: false,
               anon: false,
               everConnected: true,
+              resigned: false,
             }
           : {
               playerId: p.playerId as string,
@@ -202,6 +212,7 @@ export class GameTable extends DurableObject<Env> {
               botControlled: false,
               anon: p.isAnonymous !== false,
               everConnected: false,
+              resigned: false,
             },
       );
     }
@@ -216,11 +227,14 @@ export class GameTable extends DurableObject<Env> {
     const handle = req.headers.get('x-handle') ?? 'anon';
     if (!playerId) return Response.json({ error: 'unauthenticated' }, { status: 401 });
     const existing = this.seats.findIndex((s) => s !== null && s.playerId === playerId);
-    if (existing !== -1) return Response.json({ seat: existing, tableId: this.config.tableId });
+    if (existing !== -1) {
+      if (this.seats[existing]!.resigned) return Response.json({ error: 'resigned' }, { status: 403 });
+      return Response.json({ seat: existing, tableId: this.config.tableId });
+    }
     const free = this.seats.findIndex((s) => s === null);
     if (free === -1) return Response.json({ error: 'table_full' }, { status: 409 });
     const anon = req.headers.get('x-is-anonymous') !== '0';
-    this.seats[free] = { playerId, handle, connected: false, isBot: false, botControlled: false, anon, everConnected: false };
+    this.seats[free] = { playerId, handle, connected: false, isBot: false, botControlled: false, anon, everConnected: false, resigned: false };
     await this.persistSeats();
     this.broadcastSeats();
     if (this.seats.every((s) => s !== null) && !this.state) await this.startGame();
@@ -236,7 +250,7 @@ export class GameTable extends DurableObject<Env> {
     let filled = 0;
     for (const i of SEATS) {
       if (this.seats[i] === null) {
-        this.seats[i] = { playerId: null, handle: BOT_NAMES[i] ?? `Bot ${i}`, connected: true, isBot: true, botControlled: false, anon: false, everConnected: true };
+        this.seats[i] = { playerId: null, handle: BOT_NAMES[i] ?? `Bot ${i}`, connected: true, isBot: true, botControlled: false, anon: false, everConnected: true, resigned: false };
         filled += 1;
       }
     }
@@ -246,6 +260,52 @@ export class GameTable extends DurableObject<Env> {
     else await this.runBots();
     await this.armTurnTimer();
     return Response.json({ ok: true, filled });
+  }
+
+  /** Explicit leave (Design Decision a/b, 2026-07-13). Pre-start: vacate the
+   *  seat back to null — handleJoin's free-slot search and fill-bots already
+   *  treat null as open, so someone else can sit down. Started: permanent bot
+   *  takeover — botControlled feeds the existing abandonment snapshot at
+   *  match_won and the rematch humanGone gate unchanged; `resigned` only
+   *  blocks handleWs reclaim. Post-match: no-op success (mutating seats after
+   *  match_won would corrupt the rematch gate). Idempotent while the seat
+   *  still holds this playerId. Rate-limited by the worker's act: bucket. */
+  private async handleResign(req: Request): Promise<Response> {
+    if (!this.config) return Response.json({ error: 'no_such_table' }, { status: 404 });
+    const playerId = req.headers.get('x-player-id');
+    const seat = this.seats.findIndex((s) => s !== null && s.playerId === playerId);
+    if (!playerId || seat === -1) return Response.json({ error: 'not_seated' }, { status: 403 });
+    const s = this.seats[seat]!;
+    if (s.resigned) return Response.json({ ok: true, resigned: true }); // repeat tap / retry
+    if (this.state && this.state.winner !== null) {
+      return Response.json({ ok: true, resigned: false }); // match over — nothing to resign
+    }
+    if (!this.state) {
+      this.seats[seat] = null; // pre-start: genuinely open again
+    } else {
+      s.resigned = true;
+      s.botControlled = true;
+      delete this.timers.reconnect[seat as Seat]; // no window — this seat is never coming back
+      await this.scheduleAlarm();
+    }
+    await this.persistSeats();
+    // Close the leaver's sockets BEFORE broadcasting so the seats fan-out only
+    // reaches peers. 4003 'resigned' is the next free app close code (4000
+    // replaced / 4001 requeued taken; 4002 is the e2e harness's drop code).
+    for (const old of this.ctx.getWebSockets(String(seat))) old.close(4003, 'resigned');
+    this.broadcastSeats();
+    if (this.state) {
+      // Bots may now own the turn — possibly EVERY seat (solo-human table).
+      // Never await the paced loop in a request handler: a solo resign would
+      // otherwise hold this response until the bots finish the whole match.
+      // Same waitUntil idiom as handleWs's welcome bot kick.
+      this.ctx.waitUntil(
+        this.runBots()
+          .then(() => this.armTurnTimer())
+          .catch((err) => console.error('resign bot kick failed', err)),
+      );
+    }
+    return Response.json({ ok: true, resigned: this.state !== null });
   }
 
   private isBotSeat(seat: Seat): boolean {
@@ -413,8 +473,8 @@ export class GameTable extends DurableObject<Env> {
     return SEATS.map((i) => {
       const s = this.seats[i];
       return s
-        ? { seat: i, handle: s.handle, occupied: true, connected: s.connected, isBot: s.isBot, botControlled: s.botControlled }
-        : { seat: i, handle: 'open', occupied: false, connected: false, isBot: false, botControlled: false };
+        ? { seat: i, handle: s.handle, occupied: true, connected: s.connected, isBot: s.isBot, botControlled: s.botControlled, resigned: s.resigned }
+        : { seat: i, handle: 'open', occupied: false, connected: false, isBot: false, botControlled: false, resigned: false };
     });
   }
 
@@ -582,6 +642,8 @@ export class GameTable extends DurableObject<Env> {
     const playerId = req.headers.get('x-player-id');
     const seat = this.seats.findIndex((s) => s !== null && s.playerId === playerId);
     if (!playerId || seat === -1) return Response.json({ error: 'not_seated' }, { status: 403 });
+    const found = this.seats[seat];
+    if (found?.resigned) return Response.json({ error: 'resigned' }, { status: 403 });
 
     for (const old of this.ctx.getWebSockets(String(seat))) old.close(4000, 'replaced');
 
@@ -737,7 +799,7 @@ export class GameTable extends DurableObject<Env> {
     const s = this.seats[seat];
     if (!s) return;
     s.connected = false;
-    if (this.config && this.state && this.state.winner === null && !s.isBot) {
+    if (this.config && this.state && this.state.winner === null && !s.isBot && !s.resigned) {
       this.timers.reconnect[seat] = Date.now() + this.config.timings.reconnectMs;
       await this.scheduleAlarm();
     }

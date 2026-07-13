@@ -155,4 +155,28 @@ describe('rated match rating updates', () => {
     const writes = ratingWrites.filter((w) => w.p_user.startsWith('00000000'));
     expect(new Set(writes.map((w) => w.p_user)).size).toBe(4); // all four distinct users written, nobody frozen
   }, 60_000);
+
+  it('an explicit resign is an abandonment: rated loss for the resigner, partner frozen, opponents rated', async () => {
+    ratingWrites.length = 0;
+    // turnMs huge so the three remaining humans drive their own moves; no
+    // reconnectMs games needed — resign flips botControlled instantly.
+    const stub = await ratedTable('rf-d', { turnMs: 60_000 });
+    const clients = await Promise.all([1, 2, 3, 4].map((n) => WsClient.doSocket(stub, P(n))));
+    const done = driver(clients.slice(1), () => {}, 45_000); // P(1)'s seat is bot-driven after resign
+    clients.forEach((c) => c.send({ type: 'resync' }));
+    const r = await stub.fetch('https://do/resign', { method: 'POST', headers: { 'x-player-id': P(1) } });
+    expect(r.status).toBe(200); // seat 0 resigns; server closes their socket with 4003
+    await done;
+    clients.slice(1).forEach((c) => c.close());
+
+    await vi.waitFor(() => expect(ratingWrites.filter((w) => w.p_user.startsWith('00000000'))).toHaveLength(3), {
+      timeout: 5000,
+    });
+    const writes = ratingWrites.filter((w) => w.p_user.startsWith('00000000'));
+    const resigner = writes.find((w) => w.p_user === P(1));
+    expect(resigner).toBeDefined();
+    expect(resigner!.p_rating).toBeLessThan(1500); // loss regardless of the table outcome
+    expect(writes.find((w) => w.p_user === P(3))).toBeUndefined(); // partner rating frozen — no write
+    expect(writes.filter((w) => w.p_user === P(2) || w.p_user === P(4))).toHaveLength(2); // opponents rated normally
+  }, 60_000);
 });

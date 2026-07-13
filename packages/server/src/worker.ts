@@ -174,7 +174,7 @@ export default {
       // rejecting garbage early (before any DO fetch round trip) and bounding
       // what can ever reach idFromName; the GameTable DO itself still 404s
       // ("no_such_table") for any well-formed id that was never initialized.
-      const tableMatch = url.pathname.match(/^\/api\/tables\/([A-Za-z0-9-]{1,64})\/(join|fill-bots|ws)$/);
+      const tableMatch = url.pathname.match(/^\/api\/tables\/([A-Za-z0-9-]{1,64})\/(join|fill-bots|resign|ws)$/);
       if (tableMatch) {
         if (!rateLimit(`act:${id.playerId}`, 30, 60_000)) {
           return Response.json({ error: 'rate_limited' }, { status: 429 });
