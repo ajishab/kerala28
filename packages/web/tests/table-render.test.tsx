@@ -72,6 +72,21 @@ describe('hidden information never renders', () => {
     expect(screen.queryByTestId('trump-concealed')).toBeNull();
   });
 
+  it('the trump lives in its own always-visible box, not the status strip', () => {
+    const { container } = renderTable({ view: playingView(), seats: mkSeats() });
+    const box = screen.getByTestId('trump-box');
+    expect(box.textContent).toContain('Trump');
+    expect(box.querySelector('[data-testid="trump-concealed"]')).not.toBeNull();
+    expect(container.querySelector('.status-strip [data-testid="trump-concealed"]')).toBeNull();
+  });
+
+  it('the trump box before trump is set says so honestly', () => {
+    renderTable({ view: playingView({ trumpSet: false }), seats: mkSeats() });
+    expect(screen.getByTestId('trump-box').textContent).toContain('Not set');
+    expect(screen.queryByTestId('trump-concealed')).toBeNull();
+    expect(screen.queryByTestId('trump-revealed')).toBeNull();
+  });
+
   it("the bidder's concealed trump renders face-down beside the fan", () => {
     const { container } = renderTable({ view: playingView(), seats: mkSeats() });
     const slot = screen.getByTestId('my-trump');

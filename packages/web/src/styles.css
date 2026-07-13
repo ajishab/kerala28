@@ -272,6 +272,20 @@ h1, h2 { margin: 0.2em 0; }
 }
 .emote-btn:disabled { opacity: 0.4; cursor: default; }
 
+/* trump's own box beside the strip — same dark-glass family */
+.table-info { display: flex; gap: 6px; align-items: stretch; }
+.table-info .status-strip { flex: 1; }
+.trump-box {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 64px; padding: 4px 10px;
+  background: var(--well); border: 1px solid var(--kasavu-line);
+  border-radius: var(--radius); box-shadow: var(--edge-hi-soft);
+}
+.trump-box-label {
+  color: var(--paper-dim); font-size: 0.68rem;
+  text-transform: uppercase; letter-spacing: 0.08em;
+}
+
 /* status strip — a narrow beam of the table's hem; the accent's resting home */
 .status-strip {
   display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center;

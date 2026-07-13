@@ -10,7 +10,7 @@ import {
   TrickArea,
   cueHoldMs,
 } from '../src/components/TrickArea';
-import { StatusStrip } from '../src/components/StatusStrip';
+import { TrumpBox } from '../src/components/TrumpBox';
 import type { Cue, TrickRecord } from '../src/tableStore';
 import { mkSeats, playingView } from './fixtures/server-msgs';
 
@@ -190,11 +190,12 @@ describe('hand_scored stays overlay-owned', () => {
   });
 });
 
-describe('StatusStrip reveal pop', () => {
+describe('TrumpBox reveal pop', () => {
   it('adds just-revealed while a trump_revealed cue is in flight', () => {
     const view = playingView({ trumpRevealed: true, trumpSuit: 'D' });
-    const { container } = render(<StatusStrip view={view} seats={seats} justRevealed={true} />);
+    const { container } = render(<TrumpBox view={view} justRevealed={true} />);
     expect(container.querySelector('.trump-glyph.just-revealed')).not.toBeNull();
+    expect(container.querySelector('[data-testid="trump-revealed"]')!.textContent).toBe('♦');
   });
 });
 

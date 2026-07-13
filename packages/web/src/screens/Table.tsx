@@ -25,6 +25,7 @@ import { SeatBadge } from '../components/SeatBadge';
 import { StatusStrip } from '../components/StatusStrip';
 import { Toasts } from '../components/Toasts';
 import { TrickArea } from '../components/TrickArea';
+import { TrumpBox } from '../components/TrumpBox';
 import { TrumpPicker } from '../components/TrumpPicker';
 import { TurnTimer } from '../components/TurnTimer';
 import { WaitingPanel } from '../components/WaitingPanel';
@@ -332,11 +333,10 @@ export function TableView(props: TableViewProps) {
         />
         <div class="table-side">{badge('right')}</div>
       </div>
-      <StatusStrip
-        view={view}
-        seats={seats}
-        justRevealed={state.cues.some((c) => c.event.type === 'trump_revealed')}
-      />
+      <div class="table-info">
+        <TrumpBox view={view} justRevealed={state.cues.some((c) => c.event.type === 'trump_revealed')} />
+        <StatusStrip view={view} seats={seats} />
+      </div>
       <div class="table-tools">
         <button class="tool-btn" data-testid="history-open" onClick={() => setHistoryOpen(true)}>
           History
