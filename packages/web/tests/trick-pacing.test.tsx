@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CUE_MS,
   REVEAL_MS,
+  STAGE_MS,
   SWEEP_MS,
   TRICK_HOLD_MS,
   TrickArea,
@@ -194,5 +195,125 @@ describe('StatusStrip reveal pop', () => {
     const view = playingView({ trumpRevealed: true, trumpSuit: 'D' });
     const { container } = render(<StatusStrip view={view} seats={seats} justRevealed={true} />);
     expect(container.querySelector('.trump-glyph.just-revealed')).not.toBeNull();
+  });
+});
+
+describe('staged reveals — plays buffered under a hold never land at once (the burst fix)', () => {
+  const p1 = { seat: 1, card: '9C', afterReveal: false } as const;
+  const p2 = { seat: 2, card: 'KC', afterReveal: false } as const;
+  const p3 = { seat: 3, card: 'QC', afterReveal: false } as const;
+
+  it('replays the diagnosed timeline: two plays buffered under a trick_won hold reveal one per STAGE_MS after the hold releases', () => {
+    vi.useFakeTimers();
+    const cue = trickWonCue(20, 2, 5, lastTrick);
+    const onCueDone = vi.fn();
+    // t=0: the trick-completing frame — snapshot trick already [], hold starts
+    const { container, rerender } = render(
+      <TrickArea self={0} trick={[]} cues={[cue]} seats={seats} onCueDone={onCueDone} />,
+    );
+    // t≈650 and t≈1300: two bot plays of the NEXT trick arrive under the hold
+    act(() => {
+      vi.advanceTimersByTime(650);
+    });
+    rerender(<TrickArea self={0} trick={[p1]} cues={[cue]} seats={seats} onCueDone={onCueDone} />);
+    act(() => {
+      vi.advanceTimersByTime(650);
+    });
+    rerender(<TrickArea self={0} trick={[p1, p2]} cues={[cue]} seats={seats} onCueDone={onCueDone} />);
+    // still the held trick — buffered plays stay invisible
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(4);
+    // t=2220: hold + sweep elapse; the parent dismisses the cue (reducer cueDone)
+    act(() => {
+      vi.advanceTimersByTime(TRICK_HOLD_MS + SWEEP_MS - 1300 + 10);
+    });
+    expect(onCueDone).toHaveBeenCalledWith(20);
+    rerender(<TrickArea self={0} trick={[p1, p2]} cues={[]} seats={seats} onCueDone={onCueDone} />);
+    // TODAY both buffered cards mount in this one commit. Staged: exactly ONE.
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(1);
+    expect(container.querySelector('.trick-card.pos-left')).not.toBeNull(); // seat 1 for self 0
+    act(() => {
+      vi.advanceTimersByTime(STAGE_MS);
+    });
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(2);
+    expect(container.querySelector('.trick-card.pos-top')).not.toBeNull(); // seat 2
+  });
+
+  it('a live play arriving just after the catch-up finishes is itself staged — catch-up completion never re-opens the burst', () => {
+    // The most common post-hold shape: exactly 2 plays buffer under the hold
+    // (TRICK_HOLD_MS + SWEEP_MS = 2220ms vs the 650ms bot cadence), and the
+    // 3rd, genuinely live play lands moments after the 2nd staged reveal.
+    // A length-based "catch-up complete" reset paints it in the same breath
+    // as card 2 — the exact burst symptom this task exists to fix.
+    vi.useFakeTimers();
+    const cue = trickWonCue(21, 2, 5, lastTrick);
+    const onCueDone = vi.fn();
+    const { container, rerender } = render(
+      <TrickArea self={0} trick={[]} cues={[cue]} seats={seats} onCueDone={onCueDone} />,
+    );
+    rerender(<TrickArea self={0} trick={[p1]} cues={[cue]} seats={seats} onCueDone={onCueDone} />);
+    rerender(<TrickArea self={0} trick={[p1, p2]} cues={[cue]} seats={seats} onCueDone={onCueDone} />);
+    act(() => {
+      vi.advanceTimersByTime(TRICK_HOLD_MS + SWEEP_MS + 10);
+    });
+    rerender(<TrickArea self={0} trick={[p1, p2]} cues={[]} seats={seats} onCueDone={onCueDone} />);
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(1); // burst: card 1 paints now
+    act(() => {
+      vi.advanceTimersByTime(STAGE_MS);
+    });
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(2); // card 2 at +STAGE_MS
+    // 50ms later — inside the pacing window — the live 3rd play arrives
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    rerender(<TrickArea self={0} trick={[p1, p2, p3]} cues={[]} seats={seats} onCueDone={onCueDone} />);
+    // It must NOT paint in this commit: that would land it 50ms behind card 2.
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(2);
+    act(() => {
+      vi.advanceTimersByTime(STAGE_MS - 50); // a full STAGE_MS after card 2
+    });
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(3);
+  });
+
+  it('degrades to zero added latency: a lone new play with nothing buffered paints in the same commit, no timer', () => {
+    vi.useFakeTimers();
+    const { container, rerender } = render(
+      <TrickArea self={0} trick={[]} cues={[]} seats={seats} onCueDone={vi.fn()} />,
+    );
+    rerender(<TrickArea self={0} trick={[p1]} cues={[]} seats={seats} onCueDone={vi.fn()} />);
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(1);
+    rerender(<TrickArea self={0} trick={[p1, p2]} cues={[]} seats={seats} onCueDone={vi.fn()} />);
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(2); // still instant — one at a time is live
+  });
+
+  it('tap-to-skip during catch-up snaps straight to the live trick', () => {
+    vi.useFakeTimers();
+    const { container, rerender } = render(
+      <TrickArea self={0} trick={[]} cues={[]} seats={seats} onCueDone={vi.fn()} />,
+    );
+    rerender(<TrickArea self={0} trick={[p1, p2, p3]} cues={[]} seats={seats} onCueDone={vi.fn()} />);
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(1); // burst → staged
+    act(() => (container.querySelector('.trick-area') as HTMLElement).click());
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(3); // skip-to-live
+  });
+
+  it('initial mount paints the whole trick — a welcome/resync snapshot is not a burst', () => {
+    const { container } = render(
+      <TrickArea self={0} trick={[p1, p2]} cues={[]} seats={seats} onCueDone={vi.fn()} />,
+    );
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(2);
+  });
+
+  it('a wholesale trick reset (trick_won arrives mid-catch-up) snaps the stage down, never paints ghosts', () => {
+    vi.useFakeTimers();
+    const { container, rerender } = render(
+      <TrickArea self={0} trick={[]} cues={[]} seats={seats} onCueDone={vi.fn()} />,
+    );
+    rerender(<TrickArea self={0} trick={[p1, p2, p3]} cues={[]} seats={seats} onCueDone={vi.fn()} />);
+    rerender(<TrickArea self={0} trick={[]} cues={[]} seats={seats} onCueDone={vi.fn()} />);
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(0);
+    act(() => {
+      vi.advanceTimersByTime(STAGE_MS * 4); // no stale timers resurrect anything
+    });
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(0);
   });
 });

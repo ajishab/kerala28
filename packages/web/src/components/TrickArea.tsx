@@ -1,5 +1,5 @@
 import { suitOf, type GameEvent, type Seat, type SeatView } from '@kerala28/engine';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { cardLabel, SUIT_COLOR, SUIT_GLYPH } from '../cards';
 import type { SeatInfo } from '../protocol';
 import { posFor } from '../seats';
@@ -17,6 +17,12 @@ export const TRICK_HOLD_MS = 1_800;
 export const SWEEP_MS = 420;
 /** Manual CALL_TRUMP reveal (auto reveals get the plain CUE_MS banner). */
 export const REVEAL_MS = 1_400;
+/** Render-side stagger for plays that were buffered while a completed trick
+ *  was held on the felt: one play revealed per STAGE_MS until the paint
+ *  catches up to the live view.trick. JS timer only (no CSS mirror — the
+ *  card-land entrance itself stays --dur-move). Kept below timings.botMs
+ *  (650, server) so a live server-paced stream never queues behind it. */
+export const STAGE_MS = 450;
 
 /** Human copy for a cue banner; null = no banner (silent fast-forward, or an
  *  overlay owns it). */
@@ -75,6 +81,53 @@ export interface TrickAreaProps {
 export function TrickArea({ self, trick, cues, seats, onCueDone }: TrickAreaProps) {
   const current = cues[0] ?? null;
   const [sweeping, setSweeping] = useState(false);
+  const held =
+    current !== null && current.event.type === 'trick_won' && current.trick !== undefined ? current.trick : null;
+
+  /** Staged reveal — presentation only. `trick` IS the applied snapshot;
+   *  `revealed` is merely how many of its plays are painted yet. It lags
+   *  trick.length only when plays arrived while a trick_won hold pinned the
+   *  felt to held.plays; the catch-up then paces one play per STAGE_MS so no
+   *  two plays ever land in one commit. Pacing is decided by TIME, not by a
+   *  length comparison: lastStagedAt is the timestamp of the most recent
+   *  reveal that went through the staged (paced) path (-Infinity when the
+   *  last reveal was live), and every new reveal waits out
+   *  max(0, STAGE_MS - (now - lastStagedAt)). A lone new play in quiet time
+   *  therefore paints in the same commit — zero added latency on the live
+   *  path — while a play arriving within STAGE_MS of a staged reveal is
+   *  itself staged, so catch-up completion never lets the next live play
+   *  land on top of the last staged card. Initial mount paints everything:
+   *  a welcome/resync snapshot is not a burst. Authoritative application
+   *  (view/legal/hand) is never delayed. */
+  const [revealed, setRevealed] = useState(trick.length);
+  const lastStagedAt = useRef(-Infinity);
+
+  useEffect(() => {
+    if (revealed > trick.length) {
+      // Wholesale trick replacement (trick_won reset / new hand / resync):
+      // snap down — never stage a trick that is already gone.
+      lastStagedAt.current = -Infinity;
+      setRevealed(trick.length);
+      return;
+    }
+    if (held !== null) return; // frozen: the felt belongs to the held trick
+    if (revealed === trick.length) return; // caught up — nothing to paint
+    const wait = lastStagedAt.current + STAGE_MS - Date.now();
+    if (trick.length - revealed === 1 && wait <= 0) {
+      setRevealed(trick.length); // live path: zero added latency (lastStagedAt untouched)
+      return;
+    }
+    if (wait <= 0) {
+      lastStagedAt.current = Date.now(); // buffered burst: first play paints now…
+      setRevealed(revealed + 1);
+      return;
+    }
+    const t = setTimeout(() => {
+      lastStagedAt.current = Date.now(); // …the rest one per STAGE_MS — and a play
+      setRevealed((r) => r + 1); //           arriving inside the window is staged too
+    }, wait);
+    return () => clearTimeout(t);
+  }, [trick, revealed, held !== null]);
 
   useEffect(() => {
     setSweeping(false);
@@ -103,10 +156,9 @@ export function TrickArea({ self, trick, cues, seats, onCueDone }: TrickAreaProp
 
   const nameOf = (s: Seat): string =>
     s === self ? 'You' : (seats?.find((x) => x.seat === s)?.handle ?? `Seat ${s}`);
-  const held = current !== null && current.event.type === 'trick_won' && current.trick !== undefined ? current.trick : null;
   const reveal =
     current !== null && current.event.type === 'trump_revealed' && !current.event.auto ? current.event : null;
-  const shown = held !== null ? held.plays : trick;
+  const plays = held !== null ? held.plays : trick.slice(0, revealed);
   const banner =
     current !== null && current.event.type !== 'hand_scored' && reveal === null
       ? cueText(current.event, seats)
@@ -116,10 +168,17 @@ export function TrickArea({ self, trick, cues, seats, onCueDone }: TrickAreaProp
       class="trick-area"
       data-sweep={held !== null && sweeping ? posFor(self, held.winner) : undefined}
       onClick={() => {
-        if (current !== null && current.event.type !== 'hand_scored') onCueDone(current.id);
+        if (current !== null && current.event.type !== 'hand_scored') {
+          onCueDone(current.id); // skip the hold/banner…
+          return;
+        }
+        if (revealed < trick.length) {
+          lastStagedAt.current = -Infinity; // user chose "now" — the next arrival is live
+          setRevealed(trick.length); // …or skip the staging, straight to live
+        }
       }}
     >
-      {shown.map((p) => (
+      {plays.map((p) => (
         <div
           key={`${p.seat}-${p.card}`}
           class={`trick-card pos-${posFor(self, p.seat)}${
