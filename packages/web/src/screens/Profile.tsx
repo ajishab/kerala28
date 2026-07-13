@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { apiErrorCopy, type Api, type MeProfile } from '../api';
 import type { TokenProvider } from '../auth';
+import { SAVE_PROMPT_KEY } from '../components/MatchEnd';
 import { FORMATS } from '../format';
 import type { Route } from '../router';
 import { clearSession } from '../session';
@@ -24,6 +25,7 @@ export function Profile({ api, tokens, navigate }: ProfileProps) {
   const [signinEmail, setSigninEmail] = useState('');
   const [signinPassword, setSigninPassword] = useState('');
   const [meVersion, setMeVersion] = useState(0); // bumped after an identity swap → re-run getMe
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   useEffect(() => {
     void api.getMe().then((r) => {
@@ -64,6 +66,15 @@ export function Profile({ api, tokens, navigate }: ProfileProps) {
         ? 'Account saved — same identity, your record carries over.'
         : (r.message ?? 'Could not save the account.'),
     );
+  };
+
+  const doSignOut = async (): Promise<void> => {
+    await tokens.signOut();                   // Supabase session gone — THIS device only (scope 'local')
+    clearSession();                           // k28.session.v1: the seat belonged to the signed-out identity
+    localStorage.removeItem(SAVE_PROMPT_KEY); // k28.saveprompt.v1: the next fresh guest is prompted again
+    // KEPT: k28.sound.v1 / k28.install.v1 / k28.calltrump.v1 (device, not identity);
+    // k28.guest.v1 is guest-build-only — the Supabase build never wrote it.
+    navigate({ name: 'home' });               // next action mints a fresh anonymous identity (first visit)
   };
 
   return (
@@ -137,6 +148,25 @@ export function Profile({ api, tokens, navigate }: ProfileProps) {
               })}
             </ul>
           </section>
+          {tokens.signIn.available && !me.isAnonymous && (
+            <section class="signout" data-testid="signout">
+              {!confirmSignOut ? (
+                <button class="btn ghost" data-testid="signout-btn" onClick={() => setConfirmSignOut(true)}>
+                  Sign out
+                </button>
+              ) : (
+                <div class="confirm-strip" role="alertdialog" aria-label="Sign out?">
+                  <p>Sign out on this device? You'll play as a new guest until you sign in again.</p>
+                  <button class="btn" data-testid="signout-confirm" onClick={() => void doSignOut()}>
+                    Sign out
+                  </button>
+                  <button class="btn ghost" onClick={() => setConfirmSignOut(false)}>
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
           {tokens.upgrade.available && me.isAnonymous && (
             <section class="upgrade" data-testid="upgrade-form">
               <h2>Save your stats</h2>

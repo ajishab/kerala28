@@ -40,6 +40,13 @@ Mobile-first PWA for Kerala28. Vite + Preact + TypeScript. Runtime deps:
 - localStorage keys owned by this package: `k28.guest.v1`, `k28.session.v1`,
   `k28.calltrump.v1`, `k28.saveprompt.v1`, `k28.sound.v1` (sound toggle,
   default off), `k28.install.v1` (install-nudge dismissal).
+- Identity-change hygiene: sign-in and sign-out both clear `k28.session.v1`
+  (a saved seat never survives an identity swap), and an explicit
+  resign/leave clears it too (no stale rejoin banner). Sign-out additionally
+  clears `k28.saveprompt.v1` (a fresh guest is prompted to save stats again)
+  and keeps `k28.sound.v1` / `k28.install.v1` / `k28.calltrump.v1` (device
+  preferences, not identity). `k28.guest.v1` is guest-build-only — the
+  Supabase build never writes it, and the guest build has no sign-in/out.
 
 ## Tracked v1-completion dependencies
 

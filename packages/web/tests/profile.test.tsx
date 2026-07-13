@@ -3,6 +3,7 @@ import { act } from 'preact/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Api, MeProfile } from '../src/api';
 import type { TokenProvider } from '../src/auth';
+import { SAVE_PROMPT_KEY } from '../src/components/MatchEnd';
 import { Profile } from '../src/screens/Profile';
 import { SESSION_KEY } from '../src/session';
 
@@ -10,7 +11,11 @@ beforeEach(() => localStorage.clear());
 
 function tokensWith(
   upgradeAvailable: boolean,
-  opts?: { signInAvailable?: boolean; withEmail?: TokenProvider['signIn']['withEmail'] },
+  opts?: {
+    signInAvailable?: boolean;
+    withEmail?: TokenProvider['signIn']['withEmail'];
+    signOut?: TokenProvider['signOut'];
+  },
 ): TokenProvider {
   return {
     kind: upgradeAvailable ? 'supabase' : 'guest',
@@ -27,7 +32,7 @@ function tokensWith(
       available: opts?.signInAvailable ?? false,
       withEmail: opts?.withEmail ?? vi.fn(async () => ({ ok: false as const })),
     },
-    signOut: vi.fn(async () => undefined),
+    signOut: opts?.signOut ?? vi.fn(async () => undefined),
   };
 }
 
@@ -184,5 +189,87 @@ describe('Profile', () => {
     expect(notice.textContent).toContain("didn't match");
     expect(localStorage.getItem(SESSION_KEY)).toBe(JSON.stringify({ tableId: 'ABC234', seat: 2 }));
     expect(getMe).toHaveBeenCalledTimes(1);
+  });
+
+  it('sign-out renders only for signed-in (non-anonymous) users on the Supabase build', async () => {
+    // anonymous, Supabase build → no signout
+    render(
+      <Profile
+        api={apiOk({ isAnonymous: true })}
+        tokens={tokensWith(true, { signInAvailable: true })}
+        navigate={vi.fn()}
+      />,
+    );
+    await screen.findByTestId('records');
+    expect(screen.queryByTestId('signout')).toBeNull();
+
+    // non-anonymous, guest build (signIn.available=false) → no signout
+    render(
+      <Profile
+        api={apiOk({ isAnonymous: false })}
+        tokens={tokensWith(false, { signInAvailable: false })}
+        navigate={vi.fn()}
+      />,
+    );
+    await screen.findAllByTestId('records');
+    expect(screen.queryByTestId('signout')).toBeNull();
+
+    // non-anonymous, Supabase build → signout-btn resolves
+    render(
+      <Profile
+        api={apiOk({ isAnonymous: false })}
+        tokens={tokensWith(true, { signInAvailable: true })}
+        navigate={vi.fn()}
+      />,
+    );
+    expect(await screen.findByTestId('signout-btn')).toBeTruthy();
+  });
+
+  it('sign-out requires a confirm, then signs out locally, clears session+saveprompt, keeps device prefs, navigates home', async () => {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ tableId: 'ABC234', seat: 1 }));
+    localStorage.setItem(SAVE_PROMPT_KEY, '1');
+    localStorage.setItem('k28.sound.v1', '1');
+    const signOut = vi.fn(async () => undefined);
+    const navigate = vi.fn();
+    render(
+      <Profile
+        api={apiOk({ isAnonymous: false })}
+        tokens={tokensWith(true, { signInAvailable: true, signOut })}
+        navigate={navigate}
+      />,
+    );
+    const signoutBtn = await screen.findByTestId('signout-btn');
+    act(() => signoutBtn.click());
+    expect(signOut).not.toHaveBeenCalled();
+    const confirmBtn = screen.getByTestId('signout-confirm');
+    act(() => confirmBtn.click());
+    await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    expect(localStorage.getItem(SAVE_PROMPT_KEY)).toBeNull();
+    expect(localStorage.getItem('k28.sound.v1')).toBe('1');
+    expect(navigate).toHaveBeenCalledWith({ name: 'home' });
+  });
+
+  it('sign-out confirm can be cancelled: nothing is called, nothing is cleared', async () => {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ tableId: 'ABC234', seat: 1 }));
+    localStorage.setItem(SAVE_PROMPT_KEY, '1');
+    const signOut = vi.fn(async () => undefined);
+    const navigate = vi.fn();
+    render(
+      <Profile
+        api={apiOk({ isAnonymous: false })}
+        tokens={tokensWith(true, { signInAvailable: true, signOut })}
+        navigate={navigate}
+      />,
+    );
+    const signoutBtn = await screen.findByTestId('signout-btn');
+    act(() => signoutBtn.click());
+    const cancelBtn = screen.getByText('Cancel');
+    act(() => cancelBtn.click());
+    expect(signOut).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalledWith({ name: 'home' });
+    expect(localStorage.getItem(SESSION_KEY)).not.toBeNull();
+    expect(localStorage.getItem(SAVE_PROMPT_KEY)).not.toBeNull();
+    expect(screen.queryByTestId('signout-confirm')).toBeNull();
   });
 });
