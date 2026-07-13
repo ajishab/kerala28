@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { env } from 'cloudflare:test';
+import { describe, expect, it, vi } from 'vitest';
+import { env, runInDurableObject } from 'cloudflare:test';
+import type { GameState } from '@kerala28/engine';
 
 function stubFor(name: string) {
   return env.GAME_TABLE.get(env.GAME_TABLE.idFromName(name));
@@ -37,5 +38,49 @@ describe('bot think-delay pacing (timings.botMs)', () => {
     // 37 moves x 50ms = 1850ms of pure think-delay (redeals only add moves);
     // comparing against an instant baseline makes this immune to environment overhead.
     expect(paced - instant).toBeGreaterThanOrEqual(1_500);
+  }, 30_000);
+
+  it('bot-turn watchdog: instance loss mid-think-sleep cannot freeze the game', async () => {
+    const stub = stubFor('pace-crash');
+    // Paced all-bot match runs inside this un-awaited /init; every think-sleep
+    // is a quiescent point where the runtime may drop the instance.
+    const init = stub
+      .fetch('https://do/init', {
+        method: 'POST',
+        body: JSON.stringify({
+          tableId: 'pace-crash',
+          format: 1,
+          rated: false,
+          players: botPlayers,
+          timings: { turnMs: 45_000, reconnectMs: 60_000, botMs: 200 },
+        }),
+      })
+      .catch(() => undefined); // aborted mid-request below — rejection expected
+    await new Promise((r) => setTimeout(r, 900)); // a few moves in, mid-sleep
+    // The watchdog must already be persisted BEFORE the sleep we are about to
+    // interrupt — this is the exact invariant that makes recovery work. These
+    // assertions run OUTSIDE any catch: on watchdog-less code they fail here.
+    const timers = await runInDurableObject(stub, (_i, state) =>
+      state.storage.get<{ turn?: { seat: number; deadline: number } }>('timers'),
+    );
+    expect(timers?.turn).toBeDefined();
+    const mid = await runInDurableObject(stub, (_i, state) => state.storage.get<GameState>('state'));
+    expect(mid?.winner).toBeNull();
+    // Simulate deploy/eviction: kill the instance, keep storage. abort() tears
+    // down its own callback request too, hence the catch on THIS call only.
+    await runInDurableObject(stub, async (_i, state) => {
+      state.abort();
+    }).catch(() => undefined);
+    await init;
+    // No client reconnects; recovery must come from the persisted watchdog
+    // alarm alone on a FRESH instance (old in-memory runBots loop is gone).
+    const fresh = stubFor('pace-crash');
+    await vi.waitFor(
+      async () => {
+        const st = await runInDurableObject(fresh, (_i, state) => state.storage.get<GameState>('state'));
+        expect(st?.winner).not.toBeNull();
+      },
+      { timeout: 25_000, interval: 500 },
+    );
   }, 30_000);
 });

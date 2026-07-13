@@ -78,6 +78,13 @@ const DEFAULT_RECONNECT_MS = 60_000;
  *  worker and matchmaker inject this value at /init, and rematch successors
  *  inherit it via `timings: cfg.timings` in createSuccessor. */
 export const BOT_THINK_MS = 650;
+/** Liveness slack added to a bot-turn watchdog deadline beyond botMs. With a
+ *  paced runBots every think-sleep is a quiescent point where the DO instance
+ *  can be lost (deploys restart DOs; eviction is legal whenever no event is
+ *  executing, and hibernatable sockets survive it invisibly). The watchdog is
+ *  persisted BEFORE each sleep so a fresh instance's alarm() resumes the bots
+ *  — without it a solo bot game would freeze forever mid-bot-turn. */
+const BOT_WATCHDOG_SLACK_MS = 3_000;
 const BOT_NAMES: readonly string[] = ['Pathrose', 'Thankachen', 'Kuriakose', 'Thankamma'];
 const EMOTE_INTERVAL_MS = 2_000;
 
@@ -258,7 +265,14 @@ export class GameTable extends DurableObject<Env> {
       const botMs = this.config?.timings.botMs ?? 0;
       while (this.state && this.state.winner === null && this.isBotSeat(this.state.turn)) {
         if (++guard > 10_000) throw new Error('runBots guard exceeded');
-        if (botMs > 0) await new Promise((r) => setTimeout(r, botMs));
+        if (botMs > 0) {
+          // Persist a short-deadline watchdog BEFORE sleeping: if the instance
+          // is lost mid-sleep, the new instance's alarm() finds a live bot-turn
+          // entry (seat+seq still match — no move happened) and resumes play.
+          this.timers.turn = { deadline: Date.now() + botMs + BOT_WATCHDOG_SLACK_MS, seat: this.state.turn, seq: this.seq };
+          await this.scheduleAlarm();
+          await new Promise((r) => setTimeout(r, botMs));
+        }
         const seat = this.state.turn;
         const legal = legalMoves(this.state, seat);
         const move = chooseBotMove(viewFor(this.state, seat), legal);
@@ -324,8 +338,16 @@ export class GameTable extends DurableObject<Env> {
       return;
     }
     const seat = this.state.turn;
-    if (this.isBotSeat(seat)) this.timers.turn = undefined; // bots move via runBots, not timers
-    else if (!(this.timers.turn && this.timers.turn.seat === seat && this.timers.turn.seq === this.seq)) {
+    if (this.isBotSeat(seat)) {
+      // Bots move via runBots, but a bot on turn must ALWAYS have a persisted
+      // watchdog deadline (liveness invariant — see BOT_WATCHDOG_SLACK_MS).
+      // Keep an existing matching entry (runBots armed it before its sleep);
+      // arm a fresh one only if none matches this seat+seq.
+      if (!(this.timers.turn && this.timers.turn.seat === seat && this.timers.turn.seq === this.seq)) {
+        const botMs = this.config.timings.botMs ?? 0;
+        this.timers.turn = { deadline: Date.now() + botMs + BOT_WATCHDOG_SLACK_MS, seat, seq: this.seq };
+      }
+    } else if (!(this.timers.turn && this.timers.turn.seat === seat && this.timers.turn.seq === this.seq)) {
       // Arm fresh only when the turn actually changed (seat or seq). Re-arming after an
       // unrelated alarm (e.g. another seat's reconnect deadline) must NOT extend an
       // already-armed unchanged turn, or repeated disconnects could stall the timeout forever.
@@ -340,7 +362,9 @@ export class GameTable extends DurableObject<Env> {
     if (turn && turn.deadline <= now) {
       this.timers.turn = undefined;
       if (this.state && this.state.winner === null && this.state.turn === turn.seat && this.seq === turn.seq) {
-        // stalled human: the bot plays exactly one move on their behalf
+        // Stalled human (turnMs elapsed) OR a bot-turn watchdog firing after
+        // instance loss mid-runBots-sleep: either way, play exactly one move
+        // for the stalled seat; runBots below resumes any remaining bot turns.
         const legal = legalMoves(this.state, turn.seat);
         const move = chooseBotMove(viewFor(this.state, turn.seat), legal);
         const error = await this.applyAndBroadcast(move);
@@ -586,6 +610,17 @@ export class GameTable extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server, [String(seat)]);
 
     this.send(server, this.msgFor(seat as Seat, null));
+    // Liveness kick: if the instance was lost mid-runBots-sleep (bot on turn,
+    // no loop alive), a returning client heals the game immediately instead of
+    // waiting out the watchdog alarm. botsRunning makes this a no-op when the
+    // loop is healthy.
+    if (this.state && this.state.winner === null && this.isBotSeat(this.state.turn) && !this.botsRunning) {
+      this.ctx.waitUntil(
+        this.runBots()
+          .then(() => this.armTurnTimer())
+          .catch((err) => console.error('welcome bot kick failed', err)),
+      );
+    }
     return new Response(null, { status: 101, webSocket: client });
   }
 
