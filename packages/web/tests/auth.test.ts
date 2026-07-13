@@ -70,6 +70,39 @@ describe('guest path', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('single-flights the mint: concurrent getToken on empty storage → ONE POST, ONE identity', async () => {
+    // The first-visit race: HandleChip's mount-time getMe() and the user's
+    // Play-now createTable() both see no stored record. Without coalescing,
+    // each mints a distinct identity and the later setItem overwrites the one
+    // that took the seat → 403 not_seated on the very next call.
+    const storage = memStorage();
+    const { fn, calls } = guestFetch([
+      { status: 200, body: { token: 'a.sig', playerId: 'idA', handle: 'Guest-AAAA' } },
+      { status: 200, body: { token: 'b.sig', playerId: 'idB', handle: 'Guest-BBBB' } },
+    ]);
+    const p = createTokenProvider(GUEST_CFG, { fetchFn: fn, storage });
+    const [t1, t2, t3] = await Promise.all([p.getToken(), p.getToken(), p.getToken()]);
+    expect(calls).toEqual(['/api/guest']); // exactly one mint despite three concurrent callers
+    expect(t1).toBe('a.sig');
+    expect(t2).toBe('a.sig');
+    expect(t3).toBe('a.sig');
+    expect(JSON.parse(storage.getItem(GUEST_KEY)!)).toEqual({ token: 'a.sig', playerId: 'idA', handle: 'Guest-AAAA' });
+  });
+
+  it('a failed mint does not poison the single-flight slot: the next call re-mints', async () => {
+    const storage = memStorage();
+    const { fn, calls } = guestFetch([
+      { status: 500, body: { error: 'boom' } },
+      { status: 200, body: { token: 'ok.sig', playerId: 'id1', handle: 'Guest-DDDD' } },
+    ]);
+    const p = createTokenProvider(GUEST_CFG, { fetchFn: fn, storage });
+    const results = await Promise.allSettled([p.getToken(), p.getToken()]);
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']); // both callers share the one failure
+    expect(calls).toHaveLength(1);
+    expect(await p.getToken()).toBe('ok.sig'); // fresh attempt after the failure
+    expect(calls).toHaveLength(2);
+  });
+
   it('surfaces 429 as AuthError code rate_limited (the socket holds 30 s on it)', async () => {
     const { fn } = guestFetch([{ status: 429, body: { error: 'rate_limited' } }]);
     const p = createTokenProvider(GUEST_CFG, { fetchFn: fn, storage: memStorage() });

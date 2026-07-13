@@ -128,20 +128,32 @@ function guestProvider(cfg: AppConfig, fetchFn: typeof fetch, storage: StorageLi
     return rec;
   };
 
+  /** Single-flight guard: concurrent callers with no stored record (fresh
+   *  browser — e.g. HandleChip's mount-time getMe racing the user's first
+   *  createTable) must share ONE mint. Without it, each POST /api/guest mints
+   *  a distinct identity and the last write to k28.guest.v1 wins — the seat
+   *  taken under the other identity is orphaned (403 not_seated). A failed
+   *  mint clears the slot so the next caller retries. */
+  let inflight: Promise<GuestRecord> | null = null;
+  const mintOnce = (): Promise<GuestRecord> =>
+    (inflight ??= mint().finally(() => {
+      inflight = null;
+    }));
+
   return {
     kind: 'guest',
     async getToken() {
-      return (read() ?? (await mint())).token;
+      return (read() ?? (await mintOnce())).token;
     },
     async onUnauthorized() {
       storage.removeItem(GUEST_KEY);
-      await mint();
+      await mintOnce();
     },
     async getHandle() {
       return read()?.handle ?? null;
     },
     async rename(handle) {
-      const rec = read() ?? (await mint());
+      const rec = read() ?? (await mintOnce());
       let res: Response;
       try {
         res = await fetchFn(httpUrl(cfg, '/api/guest/rename'), {
