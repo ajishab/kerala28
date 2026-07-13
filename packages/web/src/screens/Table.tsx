@@ -322,7 +322,14 @@ export function TableView(props: TableViewProps) {
       <div class="table-top">{badge('top')}</div>
       <div class="table-mid">
         <div class="table-side">{badge('left')}</div>
-        <TrickArea self={self} trick={view.trick} cues={state.cues} seats={seats} onCueDone={onCueDone} />
+        <TrickArea
+          self={self}
+          trick={view.trick}
+          cues={state.cues}
+          seats={seats}
+          leader={view.phase === 'playing' ? view.trickLeader : null}
+          onCueDone={onCueDone}
+        />
         <div class="table-side">{badge('right')}</div>
       </div>
       <StatusStrip

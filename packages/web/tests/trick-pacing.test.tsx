@@ -317,3 +317,58 @@ describe('staged reveals — plays buffered under a hold never land at once (the
     expect(container.querySelectorAll('.trick-card')).toHaveLength(0);
   });
 });
+
+describe('trick context — who led and the suit to follow', () => {
+  it('names the leader and shows the lead suit from the first painted play', () => {
+    const { container } = render(
+      <TrickArea
+        self={0}
+        trick={[{ seat: 1, card: '9H', afterReveal: false }]}
+        cues={[]}
+        seats={seats}
+        leader={1}
+        onCueDone={vi.fn()}
+      />,
+    );
+    const ctx = screen.getByTestId('trick-context');
+    expect(ctx.textContent).toContain('Thankachen led');
+    expect(container.querySelector('.trick-context .lead-suit')!.textContent).toBe('♥');
+    expect(container.querySelector('.trick-context .lead-suit.red')).not.toBeNull();
+  });
+
+  it('empty felt: says who leads next (server-said trickLeader), no suit yet', () => {
+    const { container } = render(
+      <TrickArea self={0} trick={[]} cues={[]} seats={seats} leader={2} onCueDone={vi.fn()} />,
+    );
+    expect(screen.getByTestId('trick-context').textContent).toContain('Kuriakose leads');
+    expect(container.querySelector('.lead-suit')).toBeNull();
+  });
+
+  it('first-person copy when you lead', () => {
+    render(<TrickArea self={0} trick={[]} cues={[]} seats={seats} leader={0} onCueDone={vi.fn()} />);
+    expect(screen.getByTestId('trick-context').textContent).toContain('You lead');
+  });
+
+  it('during a trick_won hold it reflects the HELD trick, not buffered next-trick plays', () => {
+    vi.useFakeTimers();
+    const cue = trickWonCue(30, 2, 5, lastTrick); // lastTrick: led by seat 0 (You), hearts
+    render(
+      <TrickArea
+        self={0}
+        trick={[{ seat: 1, card: '9C', afterReveal: false }]}
+        cues={[cue]}
+        seats={seats}
+        leader={1}
+        onCueDone={vi.fn()}
+      />,
+    );
+    const ctx = screen.getByTestId('trick-context');
+    expect(ctx.textContent).toContain('You led');
+    expect(ctx.querySelector('.lead-suit')!.textContent).toBe('♥'); // not the buffered club
+  });
+
+  it('hidden with no leader and an empty felt (pre-playing phases)', () => {
+    render(<TrickArea self={0} trick={[]} cues={[]} seats={seats} onCueDone={vi.fn()} />);
+    expect(screen.queryByTestId('trick-context')).toBeNull();
+  });
+});

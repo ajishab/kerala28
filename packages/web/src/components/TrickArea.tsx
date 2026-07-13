@@ -66,6 +66,9 @@ export interface TrickAreaProps {
   trick: SeatView['trick'];
   cues: Cue[];
   seats: SeatInfo[] | null;
+  /** Server-said leader of the trick in progress (view.trickLeader). null
+   *  hides the empty-felt "X leads" chip (pre-playing phases). */
+  leader?: Seat | null;
   onCueDone(id: number): void;
 }
 
@@ -78,7 +81,7 @@ export interface TrickAreaProps {
  *  attaches to THAT cue at creation time — never from a scalar "last trick"
  *  field, which a later trick_won could overwrite while this cue is still
  *  queued (bot bursts can queue several trick_won cues back to back). */
-export function TrickArea({ self, trick, cues, seats, onCueDone }: TrickAreaProps) {
+export function TrickArea({ self, trick, cues, seats, leader = null, onCueDone }: TrickAreaProps) {
   const current = cues[0] ?? null;
   const [sweeping, setSweeping] = useState(false);
   const held =
@@ -188,6 +191,20 @@ export function TrickArea({ self, trick, cues, seats, onCueDone }: TrickAreaProp
           <Card card={p.card} />
         </div>
       ))}
+      {(plays.length > 0 || leader !== null) && (
+        <div class="trick-context" data-testid="trick-context">
+          {plays.length > 0 ? (
+            <>
+              <span>{nameOf(plays[0]!.seat)} led</span>
+              <span class={`lead-suit ${SUIT_COLOR[suitOf(plays[0]!.card)]}`}>
+                {SUIT_GLYPH[suitOf(plays[0]!.card)]}
+              </span>
+            </>
+          ) : (
+            <span>{leader === self ? 'You lead' : `${nameOf(leader!)} leads`}</span>
+          )}
+        </div>
+      )}
       {reveal !== null && (
         <div class="trump-reveal" role="status" data-testid="trump-reveal">
           <span class={`glyph ${SUIT_COLOR[suitOf(reveal.card)]}`}>{cardLabel(reveal.card)}</span>

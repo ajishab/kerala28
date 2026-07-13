@@ -202,6 +202,18 @@ h1, h2 { margin: 0.2em 0; }
   to { opacity: 1; transform: none; }
 }
 
+/* who led + the suit to follow — fed purely from the painted trick / view.trickLeader */
+.trick-context {
+  position: absolute; top: 6px; left: 8px; z-index: 1;
+  display: flex; align-items: center; gap: 5px;
+  background: var(--well); border: 1px solid var(--kasavu-line);
+  border-radius: var(--radius-pill); padding: 2px 10px;
+  font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--paper-dim);
+}
+.trick-context .lead-suit { font-size: 0.9rem; text-transform: none; letter-spacing: 0; }
+.trick-context .lead-suit.red { color: var(--card-red-lift); }  /* two-reds rule: dark substrate */
+.trick-context .lead-suit.black { color: var(--paper); }
+
 /* trick hold: zari ring on the winner (static shadow), the rest dim */
 .trick-card.won .card { box-shadow: var(--edge-hi), var(--ring-win); z-index: 1; }
 .trick-card.spent .card { opacity: 0.55; transition: opacity var(--dur-move) var(--ease-out); }

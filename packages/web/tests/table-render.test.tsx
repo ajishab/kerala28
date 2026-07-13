@@ -197,3 +197,15 @@ describe('bot/away chips', () => {
     expect(screen.getByTestId('seat-3').textContent).toContain('away');
   });
 });
+
+describe('trick context indicator', () => {
+  it('playing phase, empty felt: names the next leader from view.trickLeader (server-said)', () => {
+    renderTable({ view: playingView({ trickLeader: 2, turn: 2 }), seats: mkSeats(), legal: [] });
+    expect(screen.getByTestId('trick-context').textContent).toContain('Kuriakose leads');
+  });
+
+  it('bidding phase: no trick context chip', () => {
+    renderTable({ view: mkView(), seats: mkSeats() });
+    expect(screen.queryByTestId('trick-context')).toBeNull();
+  });
+});
