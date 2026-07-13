@@ -86,6 +86,7 @@ function stubApi(over: Partial<Api> = {}): Api {
     createTable: vi.fn(async () => ({ ok: true as const, value: { tableId: 'ZZTOP1', seat: 0 as const } })),
     joinTable: vi.fn(async () => ({ ok: true as const, value: { tableId: 'ZZTOP1', seat: 0 as const } })),
     fillBots: vi.fn(async () => ({ ok: true as const, value: { filled: 3 } })),
+    resignTable: vi.fn(async () => ({ ok: false as const, error: 'unknown' as const })),
     getMe: vi.fn(async () => ({
       ok: true as const,
       value: { playerId: 'p1', handle: 'Guest-AB12', isAnonymous: true, records: [], ratings: [] },

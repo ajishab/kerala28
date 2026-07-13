@@ -90,4 +90,16 @@ describe('Queue screen', () => {
     unmount();
     expect(sock.close).toHaveBeenCalled();
   });
+
+  it('Cancel exits the queue: navigates home, and unmount closes the socket (the implicit queue leave)', () => {
+    const sock = fakeSock();
+    const navigate = vi.fn();
+    const { unmount } = render(
+      <Queue format={3} createSocket={() => sock} navigate={navigate} saveSession={vi.fn()} />,
+    );
+    act(() => screen.getByRole('button', { name: 'Cancel' }).click());
+    expect(navigate).toHaveBeenCalledWith({ name: 'home' });
+    unmount();
+    expect(sock.close).toHaveBeenCalled();
+  });
 });

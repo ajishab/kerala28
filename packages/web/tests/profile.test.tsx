@@ -30,7 +30,7 @@ const baseMe: MeProfile = {
 
 function apiWith(getMe: Api['getMe']): Api {
   const fail = async () => ({ ok: false as const, error: 'unknown' as const });
-  return { createTable: fail, joinTable: fail, fillBots: fail, getMe };
+  return { createTable: fail, joinTable: fail, fillBots: fail, resignTable: fail, getMe };
 }
 const apiOk = (over: Partial<MeProfile> = {}): Api =>
   apiWith(async () => ({ ok: true, value: { ...baseMe, ...over } }));

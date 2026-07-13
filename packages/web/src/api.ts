@@ -13,6 +13,7 @@ export type ApiErrorCode =
   | 'not_seated'
   | 'rate_limited'
   | 'create_failed'
+  | 'resigned'
   | 'unauthorized'
   | 'network'
   | 'unknown';
@@ -31,11 +32,12 @@ export interface Api {
   createTable(format: Format): Promise<ApiResult<{ tableId: string; seat: Seat }>>;
   joinTable(code: string): Promise<ApiResult<{ tableId: string; seat: Seat }>>;
   fillBots(code: string): Promise<ApiResult<{ filled: number }>>;
+  resignTable(code: string): Promise<ApiResult<{ ok: true; resigned: boolean }>>;
   getMe(): Promise<ApiResult<MeProfile>>;
 }
 
 const KNOWN_CODES: ReadonlySet<string> = new Set([
-  'bad_format', 'bad_body', 'no_such_table', 'table_full', 'not_seated', 'rate_limited', 'create_failed',
+  'bad_format', 'bad_body', 'no_such_table', 'table_full', 'not_seated', 'rate_limited', 'create_failed', 'resigned',
 ]);
 
 export function createApi(cfg: AppConfig, tokens: TokenProvider, fetchFn: typeof fetch = fetch): Api {
@@ -86,6 +88,7 @@ export function createApi(cfg: AppConfig, tokens: TokenProvider, fetchFn: typeof
       const r = await call<{ ok: true; filled: number }>('POST', `/api/tables/${encodeURIComponent(code)}/fill-bots`);
       return r.ok ? { ok: true, value: { filled: r.value.filled } } : r;
     },
+    resignTable: (code) => call('POST', `/api/tables/${encodeURIComponent(code)}/resign`),
     getMe: () => call('GET', '/api/me'),
   };
 }
@@ -108,6 +111,8 @@ export function apiErrorCopy(code: ApiErrorCode): string {
       return 'Something went wrong sending that — try again.';
     case 'create_failed':
       return 'Could not create a table right now — try again.';
+    case 'resigned':
+      return 'You resigned from this table — it can’t be rejoined.';
     case 'unauthorized':
       return 'Could not sign you in — try again.';
     case 'network':

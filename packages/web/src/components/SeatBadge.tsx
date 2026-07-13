@@ -26,7 +26,9 @@ export function SeatBadge({ info, cards, isTurn, isSelf, emote, onEmoteDone }: S
     : info.isBot
       ? 'BOT'
       : info.botControlled
-        ? 'BOT (away)'
+        ? info.resigned === true
+          ? 'BOT (left)'
+          : 'BOT (away)'
         : !info.connected
           ? 'away'
           : null;

@@ -74,6 +74,7 @@ describe('error mapping — every documented code', () => {
     [404, 'no_such_table', 'no_such_table'],
     [409, 'table_full', 'table_full'],
     [403, 'not_seated', 'not_seated'],
+    [403, 'resigned', 'resigned'],
     [429, 'rate_limited', 'rate_limited'],
     [500, 'create_failed', 'create_failed'],
     [500, 'never_heard_of_it', 'unknown'],
@@ -119,11 +120,27 @@ describe('401 handling', () => {
   });
 });
 
+describe('resignTable', () => {
+  it('POSTs the resign action with the bearer token and maps not_seated', async () => {
+    const { fn: fn1, calls } = stubFetch([{ status: 200, body: { ok: true, resigned: true } }]);
+    const api = createApi(CFG, stubTokens(), fn1);
+    const r = await api.resignTable('ABC234');
+    expect(r).toEqual({ ok: true, value: { ok: true, resigned: true } });
+    expect(calls[0]!.url).toBe('https://srv.test/api/tables/ABC234/resign');
+    expect(calls[0]!.init?.method).toBe('POST');
+    const headers = calls[0]!.init?.headers as Record<string, string>;
+    expect(headers.authorization).toBe('Bearer tok-1');
+
+    const { fn: fn2 } = stubFetch([{ status: 403, body: { error: 'not_seated' } }]);
+    expect(await createApi(CFG, stubTokens(), fn2).resignTable('ABC234')).toEqual({ ok: false, error: 'not_seated' });
+  });
+});
+
 describe('apiErrorCopy', () => {
   it('has human copy for every ApiErrorCode', () => {
     const codes: ApiErrorCode[] = [
       'bad_format', 'bad_body', 'no_such_table', 'table_full', 'not_seated',
-      'rate_limited', 'create_failed', 'unauthorized', 'network', 'unknown',
+      'rate_limited', 'create_failed', 'resigned', 'unauthorized', 'network', 'unknown',
     ];
     for (const c of codes) expect(apiErrorCopy(c).length).toBeGreaterThan(8);
   });

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BACKOFF_CAP_MS,
   createGameSocket,
+  MAX_UNOPENED_ATTEMPTS,
   PING_INTERVAL_MS,
   PONG_TIMEOUT_MS,
   RATE_LIMIT_HOLD_MS,
@@ -119,7 +120,12 @@ describe('backoff', () => {
     const { sock } = harness();
     sock.connect();
     await flush();
-    // attempt 1 fails before open → retry in 250ms
+    // opened once up front so the never-opened MAX_UNOPENED_ATTEMPTS bound
+    // (see 'unreachable' below) does not cut this backoff-growth run short —
+    // it exercises the OTHER, indefinite-retry path (a socket that has
+    // opened before), same as the numbers always meant.
+    FakeWebSocket.latest().serverOpen();
+    // attempt 1 fails → retry in 250ms
     FakeWebSocket.latest().serverClose(1006);
     await vi.advanceTimersByTimeAsync(249);
     await flush();
@@ -226,6 +232,18 @@ describe('close-code semantics', () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
 
+  it('close code 4003 is terminal "resigned" — no reconnect is scheduled', async () => {
+    const { sock, statuses } = harness();
+    sock.connect();
+    await flush();
+    FakeWebSocket.latest().serverOpen();
+    FakeWebSocket.latest().serverClose(4003, 'resigned');
+    expect(statuses.at(-1)).toEqual({ kind: 'terminal', epoch: 1, reason: 'resigned' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(1); // stayed terminal — no retry timer set
+  });
+
   it('a plain 1000 without "matched" reason reconnects (table sockets)', async () => {
     const { sock, statuses } = harness();
     sock.connect();
@@ -245,6 +263,48 @@ describe('close-code semantics', () => {
     await vi.advanceTimersByTimeAsync(120_000);
     await flush();
     expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+});
+
+describe('unreachable — never-opened bound', () => {
+  it('6 consecutive failures without ever opening → terminal "unreachable", no 7th attempt', async () => {
+    const { sock, statuses } = harness();
+    sock.connect();
+    await flush();
+    for (let i = 0; i < MAX_UNOPENED_ATTEMPTS - 1; i++) {
+      FakeWebSocket.latest().serverClose(1006);
+      await vi.advanceTimersByTimeAsync(BACKOFF_CAP_MS);
+      await flush();
+    }
+    expect(FakeWebSocket.instances).toHaveLength(MAX_UNOPENED_ATTEMPTS); // 1 initial + 5 retries
+    FakeWebSocket.latest().serverClose(1006); // the 6th attempt also fails
+    await flush();
+    expect(statuses.at(-1)).toEqual({ kind: 'terminal', epoch: MAX_UNOPENED_ATTEMPTS, reason: 'unreachable' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(MAX_UNOPENED_ATTEMPTS); // no 7th scheduled
+  });
+
+  it('an attempt that opens resets the counter — later drops retry indefinitely as today', async () => {
+    const { sock, statuses } = harness();
+    sock.connect();
+    await flush();
+    FakeWebSocket.latest().serverClose(1006); // attempt 1 fails
+    await vi.advanceTimersByTimeAsync(BACKOFF_CAP_MS);
+    await flush();
+    FakeWebSocket.latest().serverClose(1006); // attempt 2 fails
+    await vi.advanceTimersByTimeAsync(BACKOFF_CAP_MS);
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(3); // 3rd attempt
+    FakeWebSocket.latest().serverOpen(); // 3rd attempt opens — resets the never-opened bound
+    for (let i = 0; i < MAX_UNOPENED_ATTEMPTS + 2; i++) {
+      FakeWebSocket.latest().serverClose(1006);
+      await vi.advanceTimersByTimeAsync(BACKOFF_CAP_MS);
+      await flush();
+    }
+    // far more than MAX_UNOPENED_ATTEMPTS drops since the open, and still retrying
+    expect(FakeWebSocket.instances).toHaveLength(3 + MAX_UNOPENED_ATTEMPTS + 2);
+    expect(statuses.some((s) => s.kind === 'terminal')).toBe(false); // never gave up
   });
 });
 

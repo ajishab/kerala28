@@ -60,6 +60,11 @@ export function Table(props: TableProps) {
   const [joinError, setJoinError] = useState<ApiErrorCode | null>(null);
   const [anonForPrompt, setAnonForPrompt] = useState<boolean | null>(null);
   const [saveDismissed, setSaveDismissed] = useState(() => localStorage.getItem(SAVE_PROMPT_KEY) !== null);
+  // A saved session whose seat was resigned from ANOTHER device: the socket
+  // never opens (the server 403s the upgrade) and gives up after
+  // MAX_UNOPENED_ATTEMPTS. Show a generic error, keep the session intact
+  // (a transient outage at mount must still let resume work later).
+  const [unreachable, setUnreachable] = useState(false);
 
   // Invite/deep-link gate: a seat snapshots the handle at join (server
   // handleJoin) — so joining must wait for an explicit tap, giving the
@@ -77,6 +82,7 @@ export function Table(props: TableProps) {
 
   useEffect(() => {
     if (needsJoin) return; // gated: no socket until seated (session present)
+    setUnreachable(false);
     const sock = createSocket(code);
     sockRef.current = sock;
     sock.onMessage = (msg, epoch) => {
@@ -88,7 +94,10 @@ export function Table(props: TableProps) {
         }
       }
     };
-    sock.onStatus = (st) => dispatch({ kind: 'conn', epoch: st.epoch, at: now(), status: statusToConn(st) });
+    sock.onStatus = (st) => {
+      if (st.kind === 'terminal' && st.reason === 'unreachable') setUnreachable(true);
+      dispatch({ kind: 'conn', epoch: st.epoch, at: now(), status: statusToConn(st) });
+    };
     sock.connect();
     const fastReconnect = (): void => sockRef.current?.reconnectNow();
     window.addEventListener('online', fastReconnect);
@@ -190,10 +199,38 @@ export function Table(props: TableProps) {
     navigate({ name: 'home' });
   };
 
+  /** Resign/leave (Design Decisions a/b): POST resign, and only on an ack —
+   *  or on proof the seat is already not ours — clear the saved seat and go
+   *  home. On transient failure (rate limit/network) we stay: leaving anyway
+   *  would silently downgrade an explicit resign into a timeout abandonment. */
+  const resignAndHome = async (): Promise<string | null> => {
+    const r = await api.resignTable(code);
+    if (!r.ok && r.error !== 'not_seated' && r.error !== 'no_such_table') return apiErrorCopy(r.error);
+    clearSession(); // an explicit leave never haunts Home with a rejoin banner
+    navigate({ name: 'home' });
+    return null;
+  };
+
   const dismissSave = (): void => {
     localStorage.setItem(SAVE_PROMPT_KEY, '1');
     setSaveDismissed(true);
   };
+
+  if (unreachable) {
+    return (
+      <main class="screen table-screen">
+        <div class="join-gate" data-testid="join-gate">
+          <h2>Can't reach table {code}</h2>
+          <p class="error" role="alert">
+            {apiErrorCopy('network')}
+          </p>
+          <button class="btn ghost" onClick={() => navigate({ name: 'home' })}>
+            Home
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   if (needsJoin) {
     return (
@@ -227,6 +264,7 @@ export function Table(props: TableProps) {
       onEmoteDone={(id) => dispatch({ kind: 'emoteDone', id })}
       onFillBots={() => void props.api.fillBots(code)}
       onLeave={() => navigate({ name: 'home' })}
+      onResign={resignAndHome}
       onTakeOver={() => sockRef.current?.reconnectNow()}
       onCueDone={(id) => dispatch({ kind: 'cueDone', id })}
       onToastExpire={(id) => dispatch({ kind: 'toastExpired', id })}
@@ -255,6 +293,7 @@ export interface TableViewProps {
   onEmoteDone(id: number): void;
   onFillBots(): void;
   onLeave(): void;
+  onResign(): Promise<string | null>;
   onTakeOver(): void;
   onCueDone(id: number): void;
   onToastExpire(id: number): void;
@@ -275,7 +314,16 @@ export function TableView(props: TableViewProps) {
   const isOnline = props.isOnline ?? (() => navigator.onLine);
   const now = props.now ?? Date.now;
   const { view, seats } = state;
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
+  const doResign = async (): Promise<void> => {
+    const err = await props.onResign();
+    if (err !== null) setLeaveError(err); // success unmounts this screen — no state update needed
+  };
 
+  // ConnectionOverlay keeps onLeave (navigate-only), never onResign: the
+  // replaced overlay means ANOTHER tab/device owns the seat and is playing —
+  // resigning from here would torpedo that live game.
   const overlay = (
     <ConnectionOverlay
       conn={state.conn}
@@ -290,7 +338,12 @@ export function TableView(props: TableViewProps) {
   if (view === null) {
     return (
       <main class="screen table-screen">
-        <WaitingPanel code={code} seats={seats} onFillBots={onFillBots} onLeave={onLeave} />
+        <WaitingPanel code={code} seats={seats} onFillBots={onFillBots} onLeave={() => void doResign()} />
+        {leaveError !== null && (
+          <p class="error" role="alert">
+            {leaveError}
+          </p>
+        )}
         {overlay}
       </main>
     );
@@ -346,6 +399,18 @@ export function TableView(props: TableViewProps) {
           >
             {props.soundOn ? 'Sound on' : 'Sound off'}
           </button>
+          {view.winner === null && (
+            <button
+              class="tool-btn"
+              data-testid="leave-game"
+              onClick={() => {
+                setLeaveError(null);
+                setConfirmLeave(true);
+              }}
+            >
+              Leave game
+            </button>
+          )}
         </div>
         {view.phase === 'bidding' && <BidSheet legal={state.legal} highBid={view.highBid} onMove={onMove} />}
         {view.phase === 'trump_selection' && <TrumpPicker legal={state.legal} onMove={onMove} />}
@@ -388,6 +453,23 @@ export function TableView(props: TableViewProps) {
           onSaveStats={props.onSaveStats}
           onDismissSave={props.onDismissSave}
         />
+      )}
+      {confirmLeave && view.winner === null && (
+        <div class="overlay" data-testid="leave-confirm" role="alertdialog" aria-label="Leave this game?">
+          <h2>Leave this game?</h2>
+          <p>A bot plays your cards for the rest of the match and you can't come back. In a ranked game, leaving counts as an abandon.</p>
+          {leaveError !== null && (
+            <p class="error" role="alert">
+              {leaveError}
+            </p>
+          )}
+          <button class="btn" data-testid="leave-confirm-yes" onClick={() => void doResign()}>
+            Leave game
+          </button>
+          <button class="btn ghost" onClick={() => setConfirmLeave(false)}>
+            Keep playing
+          </button>
+        </div>
       )}
       {overlay}
     </main>

@@ -19,6 +19,7 @@ function renderTable(over: Partial<TableUiState>, props: Partial<Parameters<type
       onEmoteDone={noop}
       onFillBots={noop}
       onLeave={noop}
+      onResign={async () => null}
       onTakeOver={noop}
       onCueDone={noop}
       onToastExpire={noop}

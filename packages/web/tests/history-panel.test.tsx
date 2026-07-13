@@ -81,6 +81,7 @@ describe('TableView docked history', () => {
         onEmoteDone={noop}
         onFillBots={noop}
         onLeave={noop}
+        onResign={async () => null}
         onTakeOver={noop}
         onCueDone={noop}
         onToastExpire={noop}
