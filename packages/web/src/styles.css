@@ -317,6 +317,24 @@ h1, h2 { margin: 0.2em 0; }
 }
 .tool-btn[aria-pressed='true'] { color: var(--accent-ink); background: var(--glow); border-color: var(--brass); }
 
+/* the game column: mobile-first single column, unchanged visual order */
+.game-col { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
+
+/* ===== the app's first width breakpoint: table gets a two-column layout;
+   the game column keeps its mobile-first width, history docks right ===== */
+@media (min-width: 900px) {
+  .screen.table-screen.table-grid {
+    max-width: 812px;                                  /* 480 game + 12 gap + 320 panel */
+    display: grid; grid-template-columns: minmax(0, 480px) 320px;
+    column-gap: 12px; align-items: start;
+  }
+  .table-grid .game-col { min-height: calc(100vh - 28px); }  /* felt keeps full height, as today */
+  .table-grid .history-panel {
+    position: sticky; top: 12px;
+    max-height: calc(100vh - 24px);                    /* internal scroll, never the page */
+  }
+}
+
 /* ===== cards — kasavu cream with top-edge catchlight ===== */
 .card {
   display: inline-flex; align-items: center; justify-content: center;
@@ -389,23 +407,17 @@ h1, h2 { margin: 0.2em 0; }
 }
 .callout button { border: none; background: transparent; text-decoration: underline; }
 
-/* ===== history sheet — z 19: above toasts (18), below .overlay (20) ===== */
-.history-sheet {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 19;
-  max-height: 70vh; overflow-y: auto;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  border-top: 3px solid var(--kasavu);
-  background: rgba(6, 32, 24, 0.97); box-shadow: var(--elev-3);
-  padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
-  transform: translateY(100%);
-  transition: transform var(--dur-sweep) var(--ease-out);
+/* ===== history panel — always open: in-flow dock (mobile) / sticky right
+   column at ≥900px. No longer fixed; the old z-19 sheet slot is retired. ===== */
+.history-panel {
+  background: rgba(6, 32, 24, 0.97);
+  border: 1px solid var(--kasavu-line); border-top: 3px solid var(--kasavu);
+  border-radius: var(--radius-lg); box-shadow: var(--elev-2);
+  padding: 8px 12px;
+  max-height: 200px; overflow-y: auto;   /* mobile dock: capped, scrolls inside */
 }
-.history-sheet[data-open='1'] { transform: translateY(0); }
-.history-sheet::before {  /* drag handle */
-  content: ''; display: block; width: 36px; height: 4px; margin: 4px auto 10px;
-  border-radius: var(--radius-pill); background: rgba(246, 241, 227, 0.25);
-}
-.history-head { display: flex; justify-content: space-between; align-items: center; }
+.history-title { margin: 0 0 2px; font-size: 1rem; }
+.history-note { margin: 0 0 4px; font-size: 0.8rem; }
 .history-row {
   display: flex; align-items: center; gap: 10px; padding: 8px 12px;
   border-bottom: 1px solid rgba(201, 162, 39, 0.18); font-variant-numeric: tabular-nums;

@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/preact';
-import { act } from 'preact/test-utils';
-import { describe, expect, it, vi } from 'vitest';
-import { HistorySheet } from '../src/components/HistorySheet';
+import { describe, expect, it } from 'vitest';
+import { HistoryPanel } from '../src/components/HistoryPanel';
 import { TableView } from '../src/screens/Table';
 import { initialTableState, type HandRecord, type TableUiState, type TrickRecord } from '../src/tableStore';
 import { mkSeats, playingView } from './fixtures/server-msgs';
@@ -16,41 +15,54 @@ const trick: TrickRecord = {
   winner: 0,
   points: 6,
 };
+const trick2: TrickRecord = {
+  plays: [
+    { seat: 0, card: '9C' },
+    { seat: 1, card: 'KC' },
+    { seat: 2, card: '8C' },
+    { seat: 3, card: 'QC' },
+  ],
+  winner: 3,
+  points: 3,
+};
 const hand: HandRecord = {
   result: { hand: 1, bidder: 1, bid: 20, points: 11, made: false, delta: -3, cot: true },
   tricks: [trick],
 };
 
-describe('HistorySheet', () => {
-  const base = { view: playingView(), seats: mkSeats(), onClose: vi.fn() };
+describe('HistoryPanel', () => {
+  const base = { view: playingView(), seats: mkSeats() };
 
   it('renders per-hand rows (bidder, bid, points, made/failed, doubled, delta) and per-trick cards + winner', () => {
-    render(<HistorySheet open={true} hands={[hand]} currentTricks={[]} {...base} />);
+    render(<HistoryPanel hands={[hand]} currentTricks={[]} {...base} />);
     const row = screen.getByTestId('history-hand-1');
     expect(row.textContent).toContain('Thankachen bid 20');
     expect(row.textContent).toContain('11 pts');
     expect(row.textContent).toContain('failed');
     expect(row.textContent).toContain('doubled');
     expect(row.textContent).toContain('-3');
-    const sheet = screen.getByTestId('history-sheet');
-    expect(sheet.textContent).toContain('J♥');
-    expect(sheet.textContent).toContain('→ You +6'); // winner + points from trick_won, never re-derived
+    const panel = screen.getByTestId('history-panel');
+    expect(panel.textContent).toContain('J♥');
+    expect(panel.textContent).toContain('→ You +6'); // winner + points from trick_won, never re-derived
   });
 
   it('states the since-you-joined honesty line and an empty state', () => {
-    render(<HistorySheet open={true} hands={[]} currentTricks={[]} {...base} />);
-    expect(screen.getByTestId('history-sheet').textContent).toContain('since you joined');
-    expect(screen.getByTestId('history-sheet').textContent).toContain('No completed tricks yet');
+    render(<HistoryPanel hands={[]} currentTricks={[]} {...base} />);
+    expect(screen.getByTestId('history-panel').textContent).toContain('since you joined');
+    expect(screen.getByTestId('history-panel').textContent).toContain('No completed tricks yet');
   });
 
-  it('renders nothing when closed', () => {
-    const { container } = render(<HistorySheet open={false} hands={[hand]} currentTricks={[]} {...base} />);
-    expect(container.firstChild).toBeNull();
+  it('live tricks of the hand in progress render newest first', () => {
+    const { container } = render(<HistoryPanel hands={[]} currentTricks={[trick, trick2]} {...base} />);
+    const rows = container.querySelectorAll('[data-testid="history-current"] .history-trick');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toContain('+3'); // trick2 (newest) on top
+    expect(rows[1]!.textContent).toContain('+6');
   });
 });
 
-describe('TableView history entry point', () => {
-  it('the History tool opens the sheet with the accumulated record', () => {
+describe('TableView docked history', () => {
+  it('the panel is always present — no toggle, no close; the sound tool stays', () => {
     const state: TableUiState = {
       ...initialTableState,
       epoch: 1,
@@ -83,11 +95,11 @@ describe('TableView history entry point', () => {
         onToggleSound={noop}
       />,
     );
-    expect(screen.queryByTestId('history-sheet')).toBeNull();
-    act(() => screen.getByTestId('history-open').click());
-    expect(screen.getByTestId('history-sheet')).toBeTruthy();
+    expect(screen.getByTestId('history-panel')).toBeTruthy();
     expect(screen.getByTestId('history-current').textContent).toContain('This hand');
-    act(() => screen.getByTestId('history-close').click());
-    expect(screen.queryByTestId('history-sheet')).toBeNull();
+    expect(screen.getByTestId('history-hand-1')).toBeTruthy();
+    expect(screen.queryByTestId('history-open')).toBeNull();
+    expect(screen.queryByTestId('history-close')).toBeNull();
+    expect(screen.getByTestId('sound-toggle')).toBeTruthy();
   });
 });

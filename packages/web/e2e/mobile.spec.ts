@@ -26,6 +26,9 @@ test('375x667: no horizontal scroll and comfortable tap targets on Home and at t
   expect(await noHorizontalScroll(page)).toBe(true);
   expect(await auditTapTargets(page)).toEqual([]);
   await startBotGame(page);
+  // Always-open history: docked in-flow below the table UI — present at
+  // 375x667 without any toggle, and it must not widen the page.
+  await expect(page.getByTestId('history-panel')).toBeVisible();
   expect(await noHorizontalScroll(page)).toBe(true);
   expect(await auditTapTargets(page)).toEqual([]);
   await ctx.close();

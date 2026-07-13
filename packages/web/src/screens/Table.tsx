@@ -19,7 +19,7 @@ import { EmotePicker } from '../components/EmotePicker';
 import { HandFan } from '../components/HandFan';
 import { HandResult } from '../components/HandResult';
 import { HandleChip } from '../components/HandleChip';
-import { HistorySheet } from '../components/HistorySheet';
+import { HistoryPanel } from '../components/HistoryPanel';
 import { MatchEnd, SAVE_PROMPT_KEY } from '../components/MatchEnd';
 import { SeatBadge } from '../components/SeatBadge';
 import { StatusStrip } from '../components/StatusStrip';
@@ -275,7 +275,6 @@ export function TableView(props: TableViewProps) {
   const isOnline = props.isOnline ?? (() => navigator.onLine);
   const now = props.now ?? Date.now;
   const { view, seats } = state;
-  const [historyOpen, setHistoryOpen] = useState(false);
 
   const overlay = (
     <ConnectionOverlay
@@ -319,65 +318,57 @@ export function TableView(props: TableViewProps) {
   };
 
   return (
-    <main class="screen table-screen">
-      <div class="table-top">{badge('top')}</div>
-      <div class="table-mid">
-        <div class="table-side">{badge('left')}</div>
-        <TrickArea
-          self={self}
-          trick={view.trick}
-          cues={state.cues}
-          seats={seats}
-          leader={view.phase === 'playing' ? view.trickLeader : null}
-          onCueDone={onCueDone}
-        />
-        <div class="table-side">{badge('right')}</div>
+    <main class="screen table-screen table-grid">
+      <div class="game-col">
+        <div class="table-top">{badge('top')}</div>
+        <div class="table-mid">
+          <div class="table-side">{badge('left')}</div>
+          <TrickArea
+            self={self}
+            trick={view.trick}
+            cues={state.cues}
+            seats={seats}
+            leader={view.phase === 'playing' ? view.trickLeader : null}
+            onCueDone={onCueDone}
+          />
+          <div class="table-side">{badge('right')}</div>
+        </div>
+        <div class="table-info">
+          <TrumpBox view={view} justRevealed={state.cues.some((c) => c.event.type === 'trump_revealed')} />
+          <StatusStrip view={view} seats={seats} />
+        </div>
+        <div class="table-tools">
+          <button
+            class="tool-btn"
+            data-testid="sound-toggle"
+            aria-pressed={props.soundOn ? 'true' : 'false'}
+            onClick={props.onToggleSound}
+          >
+            {props.soundOn ? 'Sound on' : 'Sound off'}
+          </button>
+        </div>
+        {view.phase === 'bidding' && <BidSheet legal={state.legal} highBid={view.highBid} onMove={onMove} />}
+        {view.phase === 'trump_selection' && <TrumpPicker legal={state.legal} onMove={onMove} />}
+        {view.phase === 'playing' && <CallTrumpButton legal={state.legal} onMove={onMove} />}
+        {view.mustPlayTrump && (
+          <p class="hint" data-testid="must-play-trump">
+            You called — you must play a trump card.
+          </p>
+        )}
+        <TurnTimer anchor={state.turnAnchor} now={now} />
+        <div class="table-bottom">
+          {badge('bottom')}
+          <HandFan
+            hand={view.hand}
+            legal={state.legal}
+            pending={state.pending !== null}
+            myTrumpCard={view.myTrumpCard}
+            onPlay={(card) => onMove({ type: 'PLAY', seat: self, card })}
+          />
+          <EmotePicker onEmote={props.onSendEmote} />
+        </div>
       </div>
-      <div class="table-info">
-        <TrumpBox view={view} justRevealed={state.cues.some((c) => c.event.type === 'trump_revealed')} />
-        <StatusStrip view={view} seats={seats} />
-      </div>
-      <div class="table-tools">
-        <button class="tool-btn" data-testid="history-open" onClick={() => setHistoryOpen(true)}>
-          History
-        </button>
-        <button
-          class="tool-btn"
-          data-testid="sound-toggle"
-          aria-pressed={props.soundOn ? 'true' : 'false'}
-          onClick={props.onToggleSound}
-        >
-          {props.soundOn ? 'Sound on' : 'Sound off'}
-        </button>
-      </div>
-      {view.phase === 'bidding' && <BidSheet legal={state.legal} highBid={view.highBid} onMove={onMove} />}
-      {view.phase === 'trump_selection' && <TrumpPicker legal={state.legal} onMove={onMove} />}
-      {view.phase === 'playing' && <CallTrumpButton legal={state.legal} onMove={onMove} />}
-      {view.mustPlayTrump && (
-        <p class="hint" data-testid="must-play-trump">
-          You called — you must play a trump card.
-        </p>
-      )}
-      <TurnTimer anchor={state.turnAnchor} now={now} />
-      <div class="table-bottom">
-        {badge('bottom')}
-        <HandFan
-          hand={view.hand}
-          legal={state.legal}
-          pending={state.pending !== null}
-          myTrumpCard={view.myTrumpCard}
-          onPlay={(card) => onMove({ type: 'PLAY', seat: self, card })}
-        />
-        <EmotePicker onEmote={props.onSendEmote} />
-      </div>
-      <HistorySheet
-        open={historyOpen}
-        hands={state.history.hands}
-        currentTricks={state.history.tricks}
-        view={view}
-        seats={seats}
-        onClose={() => setHistoryOpen(false)}
-      />
+      <HistoryPanel hands={state.history.hands} currentTricks={state.history.tricks} view={view} seats={seats} />
       <Toasts toasts={state.toasts} onExpire={onToastExpire} />
       {view.winner === null && (
         <HandResult

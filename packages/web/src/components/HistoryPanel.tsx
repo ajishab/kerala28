@@ -3,27 +3,26 @@ import { cardLabel, SUIT_COLOR } from '../cards';
 import type { SeatInfo } from '../protocol';
 import type { HandRecord, TrickRecord } from '../tableStore';
 
-export interface HistorySheetProps {
-  open: boolean;
+export interface HistoryPanelProps {
   /** Completed hands, oldest→newest (reducer order); rendered newest-first. */
   hands: HandRecord[];
-  /** Completed tricks of the hand in progress. */
+  /** Completed tricks of the hand in progress; rendered newest-first. */
   currentTricks: TrickRecord[];
   view: SeatView;
   seats: SeatInfo[] | null;
-  onClose(): void;
 }
 
-/** Bottom sheet (z 19 — above toasts, below overlays). Pure render of the
- *  reducer's L7 history: who put down what, who won, how many points, and
- *  per-hand bid/made/delta — all server-said, never re-derived. In-session
- *  only, so the honesty line says exactly that. */
-export function HistorySheet({ open, hands, currentTricks, view, seats, onClose }: HistorySheetProps) {
-  if (!open) return null;
+/** Always-open, live-updating history (owner: "keep history open all the
+ *  time") — in-flow dock under the table on phones, a sticky right-hand
+ *  column at ≥900px (styles.css). Pure render of the reducer's L7 history:
+ *  who put down what, who won, how many points, per-hand bid/made/delta —
+ *  all server-said, never re-derived. Newest at the top; in-session only,
+ *  so the honesty line says exactly that. */
+export function HistoryPanel({ hands, currentTricks, view, seats }: HistoryPanelProps) {
   const nameOf = (s: Seat): string =>
     s === view.seat ? 'You' : (seats?.find((x) => x.seat === s)?.handle ?? `Seat ${s}`);
-  const trickRow = (t: TrickRecord, i: number) => (
-    <div class="history-trick" key={i}>
+  const trickRow = (t: TrickRecord) => (
+    <div class="history-trick" key={t.plays.map((p) => p.card).join('-')}>
       {t.plays.map((p) => (
         <span key={`${p.seat}-${p.card}`} class={`mini-card ${SUIT_COLOR[suitOf(p.card)]}`} title={nameOf(p.seat)}>
           {cardLabel(p.card)}
@@ -35,21 +34,16 @@ export function HistorySheet({ open, hands, currentTricks, view, seats, onClose 
     </div>
   );
   return (
-    <div class="history-sheet" data-open="1" data-testid="history-sheet" role="dialog" aria-label="Hand history">
-      <div class="history-head">
-        <h2>Hand history</h2>
-        <button class="btn ghost" data-testid="history-close" onClick={onClose}>
-          Close
-        </button>
-      </div>
-      <p class="muted">Showing play since you joined — earlier hands aren't available.</p>
+    <aside class="history-panel" data-testid="history-panel" aria-label="Hand history">
+      <h2 class="history-title">Hand history</h2>
+      <p class="muted history-note">Showing play since you joined — earlier hands aren't available.</p>
       {hands.length === 0 && currentTricks.length === 0 && <p class="muted">No completed tricks yet.</p>}
       {currentTricks.length > 0 && (
         <section data-testid="history-current">
           <div class="history-row">
             <span>This hand — tricks so far</span>
           </div>
-          {currentTricks.map(trickRow)}
+          {[...currentTricks].reverse().map(trickRow)}
         </section>
       )}
       {[...hands].reverse().map((h) => {
@@ -68,6 +62,6 @@ export function HistorySheet({ open, hands, currentTricks, view, seats, onClose 
           </section>
         );
       })}
-    </div>
+    </aside>
   );
 }
