@@ -19,6 +19,18 @@ export class AuthError extends Error {
   }
 }
 
+/** Honest copy for password sign-in failures (apiErrorCopy conventions —
+ *  never a raw SDK message; tokens/emails never logged). */
+function signInErrorCopy(error: { message: string; status?: number; code?: string } | null): string {
+  if (error?.code === 'invalid_credentials' || error?.status === 400) {
+    return "Email or password didn't match an account — check them and try again.";
+  }
+  if (error?.status === 429 || error?.code === 'over_request_rate_limit') {
+    return 'Slow down a moment and try again.';
+  }
+  return 'Could not sign you in — try again.';
+}
+
 export interface StorageLike {
   getItem(k: string): string | null;
   setItem(k: string, v: string): void;
@@ -46,6 +58,11 @@ export interface SupabaseLike {
       password?: string;
       data?: Record<string, unknown>;
     }): Promise<{ error: { message: string } | null }>;
+    signInWithPassword(credentials: { email: string; password: string }): Promise<{
+      data: { session: { access_token: string } | null };
+      error: { message: string; status?: number; code?: string } | null;
+    }>;
+    signOut(options?: { scope: 'global' | 'local' | 'others' }): Promise<{ error: { message: string } | null }>;
   };
 }
 
@@ -73,6 +90,19 @@ export interface TokenProvider {
     withEmail(email: string, password: string): Promise<{ ok: boolean; message?: string }>;
     setHandle(handle: string): Promise<{ ok: boolean; message?: string }>;
   };
+  /** Returning-account seam ("I already have an account" — distinct from
+   *  upgrade, which attaches credentials to the CURRENT identity). Supabase
+   *  signInWithPassword REPLACES the SDK's persisted session; the previously
+   *  active anonymous identity is left behind, never merged. On failure the
+   *  anonymous session is untouched. Guest builds: available=false, UI hidden. */
+  signIn: {
+    available: boolean;
+    withEmail(email: string, password: string): Promise<{ ok: boolean; message?: string }>;
+  };
+  /** Sign out of THIS device only (scope 'local' — the SDK default 'global'
+   *  revokes every device). After it resolves, the next getToken() mints a
+   *  fresh anonymous identity: first-visit behavior. Guest: no-op, never rendered. */
+  signOut(): Promise<void>;
 }
 
 export interface AuthDeps {
@@ -182,6 +212,14 @@ function guestProvider(cfg: AppConfig, fetchFn: typeof fetch, storage: StorageLi
       withEmail: async () => ({ ok: false, message: 'Accounts need the Supabase build.' }),
       setHandle: async () => ({ ok: false, message: 'Handles need the Supabase build.' }),
     },
+    signIn: {
+      available: false,
+      withEmail: async () => ({ ok: false, message: 'Accounts need the Supabase build.' }),
+    },
+    async signOut() {
+      // Nothing to sign out of: guest identity is device-local by construction,
+      // and the affordance never renders (signIn.available gates all sign-in/out UI).
+    },
   };
 }
 
@@ -238,6 +276,19 @@ function supabaseProvider(cfg: AppConfig, load: (url: string, key: string) => Pr
         return error !== null ? { ok: false, message: error.message } : { ok: true };
       },
       setHandle: writeHandle,
+    },
+    signIn: {
+      available: true,
+      async withEmail(email, password) {
+        const c = await client();
+        const { data, error } = await c.auth.signInWithPassword({ email, password });
+        if (error !== null || data.session === null) return { ok: false, message: signInErrorCopy(error) };
+        return { ok: true };
+      },
+    },
+    async signOut() {
+      const c = await client();
+      await c.auth.signOut({ scope: 'local' }); // errors ignored: the SDK clears the local session either way
     },
   };
 }

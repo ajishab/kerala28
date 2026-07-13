@@ -17,6 +17,10 @@ const SB_CFG = readConfig({
   VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_pub_x',
 });
 
+const neverCalledFetch: typeof fetch = (() => {
+  throw new Error('fetch should not be called');
+}) as unknown as typeof fetch;
+
 function guestFetch(bodies: Array<{ status: number; body: unknown }>): { fn: typeof fetch; calls: string[] } {
   const calls: string[] = [];
   const fn = (async (input: RequestInfo | URL) => {
@@ -132,6 +136,11 @@ function fakeSupabase(opts?: { startSignedIn?: boolean }) {
   let session: { access_token: string; user?: { user_metadata?: Record<string, unknown> } } | null =
     opts?.startSignedIn ? { access_token: 'jwt.a.1', user: { user_metadata: { handle: 'Ajish' } } } : null;
   const counters = { getSession: 0, signIn: 0, refresh: 0, updates: [] as unknown[] };
+  let signInResult: {
+    session: { access_token: string } | null;
+    error: { message: string; status?: number; code?: string } | null;
+  } = { session: null, error: null };
+  const signOutCalls: Array<{ scope: 'global' | 'local' | 'others' } | undefined> = [];
   const client: SupabaseLike = {
     auth: {
       getSession: async () => {
@@ -152,9 +161,29 @@ function fakeSupabase(opts?: { startSignedIn?: boolean }) {
         counters.updates.push(attrs);
         return { error: null };
       },
+      signInWithPassword: async () => {
+        if (signInResult.error === null && signInResult.session !== null) {
+          session = { access_token: signInResult.session.access_token, user: { user_metadata: {} } };
+        }
+        return { data: { session: signInResult.session }, error: signInResult.error };
+      },
+      signOut: async (options) => {
+        signOutCalls.push(options);
+        session = null;
+        return { error: null };
+      },
     },
   };
-  return { client, counters };
+  return {
+    client,
+    counters,
+    get signOutCalls() {
+      return signOutCalls;
+    },
+    set signInResult(r: typeof signInResult) {
+      signInResult = r;
+    },
+  };
 }
 
 describe('supabase path', () => {
@@ -202,5 +231,44 @@ describe('supabase path', () => {
     expect((await p.upgrade.withEmail('a@b.c', 'password1')).ok).toBe(true);
     expect((await p.upgrade.setHandle('NewName')).ok).toBe(true);
     expect(counters.updates).toEqual([{ email: 'a@b.c', password: 'password1' }, { data: { handle: 'NewName' } }]);
+  });
+
+  it('signIn.withEmail success replaces the session: the next getToken() returns the account token', async () => {
+    const fake = fakeSupabase({ startSignedIn: true }); // anonymous session active
+    fake.signInResult = { session: { access_token: 'account-token' }, error: null };
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => fake.client });
+    expect((await p.signIn.withEmail('a@b.com', 'secret123')).ok).toBe(true);
+    expect(await p.getToken()).toBe('account-token');
+  });
+
+  it("wrong password: honest copy, and the anonymous session survives (no signOut-first)", async () => {
+    const fake = fakeSupabase({ startSignedIn: true });
+    fake.signInResult = { session: null, error: { message: 'Invalid login credentials', status: 400, code: 'invalid_credentials' } };
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => fake.client });
+    const r = await p.signIn.withEmail('a@b.com', 'wrong');
+    expect(r.ok).toBe(false);
+    expect(r.message).toMatch(/didn't match/);
+    expect(await p.getToken()).toBeTruthy(); // still the anonymous session — no stranding on failure
+  });
+
+  it('sign-in rate limit maps to the shared slow-down copy', async () => {
+    const fake = fakeSupabase({ startSignedIn: true });
+    fake.signInResult = { session: null, error: { message: 'over rate limit', status: 429, code: 'over_request_rate_limit' } };
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => fake.client });
+    expect((await p.signIn.withEmail('a@b.com', 'x')).message).toMatch(/Slow down/);
+  });
+
+  it('signOut is local-scope only (never global — other devices stay signed in)', async () => {
+    const fake = fakeSupabase({ startSignedIn: true });
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => fake.client });
+    await p.signOut();
+    expect(fake.signOutCalls).toEqual([{ scope: 'local' }]);
+  });
+
+  it('guest provider: signIn unavailable, signOut is a safe no-op', async () => {
+    const p = createTokenProvider(GUEST_CFG, { fetchFn: neverCalledFetch, storage: memStorage() });
+    expect(p.signIn.available).toBe(false);
+    expect((await p.signIn.withEmail('a@b.com', 'x')).ok).toBe(false);
+    await expect(p.signOut()).resolves.toBeUndefined();
   });
 });

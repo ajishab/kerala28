@@ -17,6 +17,11 @@ function stubTokens(overrides: Partial<TokenProvider> = {}): TokenProvider {
       withEmail: async () => ({ ok: false }),
       setHandle: async () => ({ ok: false }),
     },
+    signIn: {
+      available: false,
+      withEmail: async () => ({ ok: false }),
+    },
+    signOut: async () => undefined,
     ...overrides,
   };
 }

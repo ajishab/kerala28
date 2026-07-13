@@ -32,6 +32,8 @@ const tokens: TokenProvider = {
   getHandle: async () => 'You',
   rename: async () => ({ ok: false }),
   upgrade: { available: false, withEmail: async () => ({ ok: false }), setHandle: async () => ({ ok: false }) },
+  signIn: { available: false, withEmail: async () => ({ ok: false }) },
+  signOut: async () => undefined,
 };
 
 function stubApi(): Api {

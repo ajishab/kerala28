@@ -57,6 +57,12 @@ export function Home({ api, tokens, navigate, session, saveSession }: HomeProps)
 
       <NameBox api={api} tokens={tokens} />
 
+      {tokens.signIn.available && (
+        <button class="btn ghost signin-link" data-testid="signin-link" onClick={() => navigate({ name: 'profile' })}>
+          Have an account? Sign in
+        </button>
+      )}
+
       {session !== null && (
         <button
           class="banner rejoin"

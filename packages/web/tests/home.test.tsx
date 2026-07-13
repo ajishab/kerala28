@@ -12,6 +12,8 @@ const stubTokens: TokenProvider = {
   getHandle: async () => null,
   rename: async () => ({ ok: false }),
   upgrade: { available: false, withEmail: async () => ({ ok: false }), setHandle: async () => ({ ok: false }) },
+  signIn: { available: false, withEmail: async () => ({ ok: false }) },
+  signOut: async () => undefined,
 };
 
 function stubApi(overrides: Partial<Api> = {}): Api {
@@ -138,5 +140,22 @@ describe('rejoin banner (G2) + navigation entries', () => {
     );
     expect(container.querySelector('.ad-headroom')).not.toBeNull();
     expect(container.querySelector('.ad-headroom')!.textContent).toBe('');
+  });
+
+  it('shows "Have an account? Sign in" only when sign-in is available; it navigates to Profile', () => {
+    const navigate = vi.fn();
+    const { rerender } = render(
+      <Home api={stubApi()} tokens={stubTokens} navigate={navigate} session={null} saveSession={vi.fn()} />,
+    );
+    expect(screen.queryByTestId('signin-link')).toBeNull();
+
+    const signinTokens: TokenProvider = {
+      ...stubTokens,
+      kind: 'supabase',
+      signIn: { available: true, withEmail: vi.fn(async () => ({ ok: false })) },
+    };
+    rerender(<Home api={stubApi()} tokens={signinTokens} navigate={navigate} session={null} saveSession={vi.fn()} />);
+    act(() => screen.getByTestId('signin-link').click());
+    expect(navigate).toHaveBeenCalledWith({ name: 'profile' });
   });
 });

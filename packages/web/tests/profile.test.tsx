@@ -1,11 +1,17 @@
 import { render, screen, waitFor } from '@testing-library/preact';
 import { act } from 'preact/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Api, MeProfile } from '../src/api';
 import type { TokenProvider } from '../src/auth';
 import { Profile } from '../src/screens/Profile';
+import { SESSION_KEY } from '../src/session';
 
-function tokensWith(upgradeAvailable: boolean): TokenProvider {
+beforeEach(() => localStorage.clear());
+
+function tokensWith(
+  upgradeAvailable: boolean,
+  opts?: { signInAvailable?: boolean; withEmail?: TokenProvider['signIn']['withEmail'] },
+): TokenProvider {
   return {
     kind: upgradeAvailable ? 'supabase' : 'guest',
     getToken: async () => 'tok',
@@ -17,6 +23,11 @@ function tokensWith(upgradeAvailable: boolean): TokenProvider {
       withEmail: vi.fn(async () => ({ ok: true as const })),
       setHandle: vi.fn(async () => ({ ok: true as const })),
     },
+    signIn: {
+      available: opts?.signInAvailable ?? false,
+      withEmail: opts?.withEmail ?? vi.fn(async () => ({ ok: false as const })),
+    },
+    signOut: vi.fn(async () => undefined),
   };
 }
 
@@ -89,5 +100,89 @@ describe('Profile', () => {
   it('load failure shows friendly copy', async () => {
     render(<Profile api={apiFail()} tokens={tokensWith(false)} navigate={vi.fn()} />);
     expect((await screen.findByRole('alert')).textContent).toMatch(/Network problem/);
+  });
+
+  it('sign-in form renders only on the Supabase build for anonymous users', async () => {
+    // signIn.available=false → no 'signin-form' testid
+    render(<Profile api={apiOk()} tokens={tokensWith(false, { signInAvailable: false })} navigate={vi.fn()} />);
+    await screen.findByTestId('records');
+    expect(screen.queryByTestId('signin-form')).toBeNull();
+
+    // signIn.available=true + isAnonymous=false → no 'signin-form' testid
+    render(
+      <Profile
+        api={apiOk({ isAnonymous: false })}
+        tokens={tokensWith(true, { signInAvailable: true })}
+        navigate={vi.fn()}
+      />,
+    );
+    await screen.findAllByTestId('records');
+    expect(screen.queryByTestId('signin-form')).toBeNull();
+
+    // signIn.available=true + isAnonymous=true → findByTestId('signin-form') resolves
+    render(
+      <Profile
+        api={apiOk({ isAnonymous: true })}
+        tokens={tokensWith(true, { signInAvailable: true })}
+        navigate={vi.fn()}
+      />,
+    );
+    expect(await screen.findByTestId('signin-form')).toBeTruthy();
+  });
+
+  it('sign-in success: calls withEmail with the trimmed email, clears the saved seat, refetches the profile', async () => {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ tableId: 'ABC234', seat: 2 }));
+    const withEmail = vi.fn(async () => ({ ok: true as const }));
+    const getMe = vi.fn(async () => ({ ok: true as const, value: baseMe }));
+    render(
+      <Profile
+        api={apiWith(getMe)}
+        tokens={tokensWith(true, { signInAvailable: true, withEmail })}
+        navigate={vi.fn()}
+      />,
+    );
+    await screen.findByTestId('signin-form');
+    const email = screen.getByTestId('signin-email') as HTMLInputElement;
+    const password = screen.getByTestId('signin-password') as HTMLInputElement;
+    act(() => {
+      email.value = '  a@b.com  ';
+      email.dispatchEvent(new Event('input', { bubbles: true }));
+      password.value = 'secret123';
+      password.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => screen.getByText('Sign in').click());
+    await waitFor(() => expect(withEmail).toHaveBeenCalledWith('a@b.com', 'secret123'));
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    await waitFor(() => expect(getMe).toHaveBeenCalledTimes(2)); // meVersion bump refetched
+  });
+
+  it('sign-in failure surfaces the provider message and touches nothing', async () => {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ tableId: 'ABC234', seat: 2 }));
+    const withEmail = vi.fn(async () => ({
+      ok: false as const,
+      message: "Email or password didn't match an account — check them and try again.",
+    }));
+    const getMe = vi.fn(async () => ({ ok: true as const, value: baseMe }));
+    render(
+      <Profile
+        api={apiWith(getMe)}
+        tokens={tokensWith(true, { signInAvailable: true, withEmail })}
+        navigate={vi.fn()}
+      />,
+    );
+    await screen.findByTestId('signin-form');
+    const email = screen.getByTestId('signin-email') as HTMLInputElement;
+    const password = screen.getByTestId('signin-password') as HTMLInputElement;
+    act(() => {
+      email.value = 'a@b.com';
+      email.dispatchEvent(new Event('input', { bubbles: true }));
+      password.value = 'wrong';
+      password.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => screen.getByText('Sign in').click());
+    const notice = await screen.findByRole('status');
+    expect(notice.textContent).toContain("didn't match");
+    expect(localStorage.getItem(SESSION_KEY)).toBe(JSON.stringify({ tableId: 'ABC234', seat: 2 }));
+    expect(getMe).toHaveBeenCalledTimes(1);
   });
 });

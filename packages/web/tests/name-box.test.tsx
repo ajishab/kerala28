@@ -67,6 +67,8 @@ describe('TokenProvider.rename — supabase path (claim write + forced refresh)'
           calls.push(`update:${JSON.stringify(attrs.data)}`);
           return { error: null };
         },
+        signInWithPassword: async () => ({ data: { session: null }, error: { message: 'not used' } }),
+        signOut: async () => ({ error: null }),
       },
     };
     const tokens = createTokenProvider(
@@ -103,6 +105,8 @@ function stubTokens(rename = vi.fn(async () => ({ ok: true as const }))): TokenP
     getHandle: async () => 'Guest-AB12',
     rename,
     upgrade: { available: false, withEmail: async () => ({ ok: false }), setHandle: async () => ({ ok: false }) },
+    signIn: { available: false, withEmail: vi.fn(async () => ({ ok: false })) },
+    signOut: vi.fn(async () => undefined),
   };
 }
 

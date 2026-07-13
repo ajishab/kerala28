@@ -3,6 +3,7 @@ import { apiErrorCopy, type Api, type MeProfile } from '../api';
 import type { TokenProvider } from '../auth';
 import { FORMATS } from '../format';
 import type { Route } from '../router';
+import { clearSession } from '../session';
 
 export interface ProfileProps {
   api: Api;
@@ -20,6 +21,9 @@ export function Profile({ api, tokens, navigate }: ProfileProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [signinEmail, setSigninEmail] = useState('');
+  const [signinPassword, setSigninPassword] = useState('');
+  const [meVersion, setMeVersion] = useState(0); // bumped after an identity swap → re-run getMe
 
   useEffect(() => {
     void api.getMe().then((r) => {
@@ -30,7 +34,23 @@ export function Profile({ api, tokens, navigate }: ProfileProps) {
         setLoadError(apiErrorCopy(r.error));
       }
     });
-  }, []);
+  }, [meVersion]);
+
+  const signIn = async (): Promise<void> => {
+    const r = await tokens.signIn.withEmail(signinEmail.trim(), signinPassword);
+    if (!r.ok) {
+      setNotice(r.message ?? 'Could not sign you in — try again.');
+      return;
+    }
+    // Identity-swap hygiene (Design Decision d): the previously active
+    // identity's saved seat is not this account's — clear it before anything
+    // can offer a rejoin. No socket teardown needed: Profile never holds one,
+    // and every future connect fetches a fresh token.
+    clearSession();
+    setSigninPassword('');
+    setNotice('Signed in — this device now plays as your account.');
+    setMeVersion((v) => v + 1);
+  };
 
   const saveHandle = async (): Promise<void> => {
     const r = await tokens.upgrade.setHandle(handle.trim());
@@ -136,6 +156,35 @@ export function Profile({ api, tokens, navigate }: ProfileProps) {
                 onClick={() => void upgradeAccount()}
               >
                 Create account
+              </button>
+            </section>
+          )}
+          {tokens.signIn.available && me.isAnonymous && (
+            <section class="signin" data-testid="signin-form">
+              <h2>Already have an account?</h2>
+              <p class="muted">Sign in to use it on this device. Games played as {me.handle} stay with that guest profile.</p>
+              <label for="signin-email">Email</label>
+              <input
+                id="signin-email"
+                data-testid="signin-email"
+                type="email"
+                value={signinEmail}
+                onInput={(e) => setSigninEmail((e.target as HTMLInputElement).value)}
+              />
+              <label for="signin-password">Password</label>
+              <input
+                id="signin-password"
+                data-testid="signin-password"
+                type="password"
+                value={signinPassword}
+                onInput={(e) => setSigninPassword((e.target as HTMLInputElement).value)}
+              />
+              <button
+                class="btn"
+                disabled={signinEmail.trim().length === 0 || signinPassword.length === 0}
+                onClick={() => void signIn()}
+              >
+                Sign in
               </button>
             </section>
           )}
