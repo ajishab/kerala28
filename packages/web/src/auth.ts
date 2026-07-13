@@ -129,7 +129,7 @@ function guestProvider(cfg: AppConfig, fetchFn: typeof fetch, storage: StorageLi
   };
 
   /** Single-flight guard: concurrent callers with no stored record (fresh
-   *  browser — e.g. HandleChip's mount-time getMe racing the user's first
+   *  browser — e.g. NameBox's mount-time getMe racing the user's first
    *  createTable) must share ONE mint. Without it, each POST /api/guest mints
    *  a distinct identity and the last write to k28.guest.v1 wins — the seat
    *  taken under the other identity is orphaned (403 not_seated). A failed

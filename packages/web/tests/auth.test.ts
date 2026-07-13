@@ -71,7 +71,7 @@ describe('guest path', () => {
   });
 
   it('single-flights the mint: concurrent getToken on empty storage → ONE POST, ONE identity', async () => {
-    // The first-visit race: HandleChip's mount-time getMe() and the user's
+    // The first-visit race: NameBox's mount-time getMe() and the user's
     // Play-now createTable() both see no stored record. Without coalescing,
     // each mints a distinct identity and the later setItem overwrites the one
     // that took the seat → 403 not_seated on the very next call.

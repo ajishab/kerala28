@@ -1,9 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/preact';
+import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { act } from 'preact/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Api } from '../src/api';
 import { createTokenProvider, GUEST_KEY, type StorageLike, type SupabaseLike, type TokenProvider } from '../src/auth';
-import { HandleChip } from '../src/components/HandleChip';
+import { NameBox } from '../src/components/NameBox';
 import { SESSION_KEY } from '../src/session';
 import type { GameSocket } from '../src/socket';
 import { Table } from '../src/screens/Table';
@@ -79,7 +79,7 @@ describe('TokenProvider.rename — supabase path (claim write + forced refresh)'
   });
 });
 
-// ---- HandleChip component ----
+// ---- NameBox component ----
 
 function stubApi(over: Partial<Api> = {}): Api {
   return {
@@ -105,37 +105,61 @@ function stubTokens(rename = vi.fn(async () => ({ ok: true as const }))): TokenP
   };
 }
 
-describe('HandleChip', () => {
-  it('shows the anonymous handle, renames via tokens.rename, states the next-table honesty', async () => {
+describe('NameBox', () => {
+  it('prefills the anonymous handle in a labeled input and renames on blur, stating the next-table honesty', async () => {
     const rename = vi.fn(async () => ({ ok: true as const }));
-    render(<HandleChip api={stubApi()} tokens={stubTokens(rename)} />);
-    const edit = await screen.findByTestId('handle-edit');
-    expect(edit.textContent).toContain('Guest-AB12');
-    act(() => edit.click());
-    const input = screen.getByLabelText('Your name') as HTMLInputElement;
+    render(<NameBox api={stubApi()} tokens={stubTokens(rename)} />);
+    const input = (await screen.findByLabelText('Name')) as HTMLInputElement;
+    expect(input.value).toBe('Guest-AB12');
     act(() => {
       input.value = 'Ajish';
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    act(() => screen.getByTestId('handle-save').click());
+    act(() => {
+      fireEvent.blur(input);
+    });
     await waitFor(() => expect(rename).toHaveBeenCalledWith('Ajish'));
     expect((await screen.findByRole('status')).textContent).toContain('applies from the next table you join');
-    expect(screen.getByTestId('handle-edit').textContent).toContain('Ajish');
+  });
+
+  it('Enter saves without leaving the field', async () => {
+    const rename = vi.fn(async () => ({ ok: true as const }));
+    render(<NameBox api={stubApi()} tokens={stubTokens(rename)} />);
+    const input = (await screen.findByLabelText('Name')) as HTMLInputElement;
+    act(() => {
+      input.value = 'Ajish';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+    });
+    await waitFor(() => expect(rename).toHaveBeenCalledWith('Ajish'));
   });
 
   it('rejects locally-invalid handles before calling the server (HANDLE_RE mirror)', async () => {
     const rename = vi.fn(async () => ({ ok: true as const }));
-    render(<HandleChip api={stubApi()} tokens={stubTokens(rename)} />);
-    const edit = await screen.findByTestId('handle-edit');
-    act(() => edit.click());
-    const input = screen.getByLabelText('Your name') as HTMLInputElement;
+    render(<NameBox api={stubApi()} tokens={stubTokens(rename)} />);
+    const input = (await screen.findByLabelText('Name')) as HTMLInputElement;
     act(() => {
       input.value = 'x';
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    act(() => screen.getByTestId('handle-save').click());
+    act(() => {
+      fireEvent.blur(input);
+    });
     expect(rename).not.toHaveBeenCalled();
     expect(screen.getByRole('status').textContent).toContain('2');
+  });
+
+  it('an unchanged value on blur is a no-op — no round trip, no notice churn', async () => {
+    const rename = vi.fn(async () => ({ ok: true as const }));
+    render(<NameBox api={stubApi()} tokens={stubTokens(rename)} />);
+    const input = (await screen.findByLabelText('Name')) as HTMLInputElement;
+    act(() => {
+      fireEvent.blur(input);
+    });
+    expect(rename).not.toHaveBeenCalled();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('renders nothing for named (non-anonymous) accounts', async () => {
@@ -145,9 +169,9 @@ describe('HandleChip', () => {
         value: { playerId: 'p1', handle: 'Ajish', isAnonymous: false, records: [], ratings: [] },
       })),
     });
-    const { container } = render(<HandleChip api={api} tokens={stubTokens()} />);
+    const { container } = render(<NameBox api={api} tokens={stubTokens()} />);
     await waitFor(() => expect(api.getMe).toHaveBeenCalled());
-    expect(container.querySelector('.handle-chip')).toBeNull();
+    expect(container.querySelector('.name-box')).toBeNull();
   });
 });
 

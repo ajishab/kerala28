@@ -133,16 +133,21 @@ h1, h2 { margin: 0.2em 0; }
   font-size: 1.2rem; letter-spacing: 0.3em; text-transform: uppercase; width: 100%;
 }
 .ad-headroom { min-height: 64px; margin-top: auto; }  /* reserved banner zone — no ads in v1 */
-.handle-chip {
+.name-box {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   background: var(--well); border: 1px solid var(--kasavu-line);
-  border-radius: var(--radius-pill); padding: 6px 14px; min-height: 44px;
+  border-radius: var(--radius); padding: 8px 12px;
 }
-.handle-chip-name { background: transparent; border: none; color: var(--paper); padding: 4px; }
-.handle-chip input {
+.name-box label {
+  color: var(--paper-dim); font-size: 0.68rem;
+  text-transform: uppercase; letter-spacing: 0.08em;
+}
+.name-box input {
+  flex: 1; min-width: 10rem; min-height: 36px;
   border-radius: var(--radius); border: 1px solid var(--kasavu-line);
-  background: rgba(4, 26, 19, 0.55); color: var(--paper); padding: 8px; max-width: 11rem;
+  background: rgba(4, 26, 19, 0.55); color: var(--paper); padding: 8px;
 }
+.name-box p { flex-basis: 100%; margin: 0; font-size: 0.8rem; }
 .install-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .install-btn { background: transparent; border: 1px solid var(--kasavu-line); border-radius: var(--radius-pill); }
 .install-btn::before {

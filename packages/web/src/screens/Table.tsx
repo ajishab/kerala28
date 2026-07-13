@@ -18,7 +18,7 @@ import { ConnectionOverlay } from '../components/ConnectionOverlay';
 import { EmotePicker } from '../components/EmotePicker';
 import { HandFan } from '../components/HandFan';
 import { HandResult } from '../components/HandResult';
-import { HandleChip } from '../components/HandleChip';
+import { NameBox } from '../components/NameBox';
 import { HistoryPanel } from '../components/HistoryPanel';
 import { MatchEnd, SAVE_PROMPT_KEY } from '../components/MatchEnd';
 import { SeatBadge } from '../components/SeatBadge';
@@ -200,7 +200,7 @@ export function Table(props: TableProps) {
       <main class="screen table-screen">
         <div class="join-gate" data-testid="join-gate">
           <h2>Join table {code}</h2>
-          <HandleChip api={api} tokens={tokens} />
+          <NameBox api={api} tokens={tokens} />
           <p class="muted">Your name is fixed for this table once you sit down.</p>
           <button class="btn primary big" data-testid="join-go" onClick={() => void join()}>
             Join game

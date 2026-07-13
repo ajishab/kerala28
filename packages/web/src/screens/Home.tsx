@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { apiErrorCopy, type Api, type ApiErrorCode } from '../api';
 import type { TokenProvider } from '../auth';
-import { HandleChip } from '../components/HandleChip';
+import { NameBox } from '../components/NameBox';
 import { InstallButton } from '../components/InstallButton';
 import { FORMATS, type Format } from '../format';
 import type { Route } from '../router';
@@ -55,7 +55,7 @@ export function Home({ api, tokens, navigate, session, saveSession }: HomeProps)
         </button>
       </header>
 
-      <HandleChip api={api} tokens={tokens} />
+      <NameBox api={api} tokens={tokens} />
 
       {session !== null && (
         <button
