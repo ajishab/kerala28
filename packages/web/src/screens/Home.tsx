@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { apiErrorCopy, type Api, type ApiErrorCode } from '../api';
 import type { TokenProvider } from '../auth';
 import { HandleChip } from '../components/HandleChip';
+import { InstallButton } from '../components/InstallButton';
 import { FORMATS, type Format } from '../format';
 import type { Route } from '../router';
 import type { Session } from '../session';
@@ -112,6 +113,8 @@ export function Home({ api, tokens, navigate, session, saveSession }: HomeProps)
           {apiErrorCopy(error)}
         </p>
       )}
+
+      <InstallButton />
 
       <div class="ad-headroom" aria-hidden="true" />
     </main>
