@@ -67,9 +67,6 @@ export interface TrickAreaProps {
   trick: SeatView['trick'];
   cues: Cue[];
   seats: SeatInfo[] | null;
-  /** Server-said leader of the trick in progress (view.trickLeader). null
-   *  hides the empty-felt "X leads" chip (pre-playing phases). */
-  leader?: Seat | null;
   onCueDone(id: number): void;
   /** On-felt overlays owned by the parent (seat nameplates). Rendered inside
    *  .trick-area; purely decorative for this component. */
@@ -94,7 +91,7 @@ export interface TrickAreaProps {
  *  attaches to THAT cue at creation time — never from a scalar "last trick"
  *  field, which a later trick_won could overwrite while this cue is still
  *  queued (bot bursts can queue several trick_won cues back to back). */
-export function TrickArea({ self, trick, cues, seats, leader = null, onCueDone, children, replay = null, onExitReplay }: TrickAreaProps) {
+export function TrickArea({ self, trick, cues, seats, onCueDone, children, replay = null, onExitReplay }: TrickAreaProps) {
   const current = cues[0] ?? null;
   const [sweeping, setSweeping] = useState(false);
   const held =
@@ -217,32 +214,23 @@ export function TrickArea({ self, trick, cues, seats, leader = null, onCueDone, 
             <div
               key={`${p.seat}-${p.card}`}
               class={`trick-card pos-${posFor(self, p.seat)}${
-                ringWinner === null ? '' : p.seat === ringWinner ? ' won' : ' spent'
+                ringWinner === null
+                  ? p.seat === plays[0]!.seat
+                    ? ' lead' // wordless: ring the leader's card for the trick's duration
+                    : ''
+                  : p.seat === ringWinner
+                    ? ' won'
+                    : ' spent'
               }`}
             >
               <Card card={p.card} />
             </div>
           )))}
-      {replay !== null ? (
+      {replay !== null && (
         <div class="trick-context replay-chip" data-testid="trick-context" role="status">
           <span>Replay · {replay.label}</span>
           <span class="replay-hint">Live ↗</span>
         </div>
-      ) : (
-        (plays.length > 0 || leader !== null) && (
-          <div class="trick-context" data-testid="trick-context">
-            {plays.length > 0 ? (
-              <>
-                <span>{nameOf(plays[0]!.seat)} led</span>
-                <span class={`lead-suit ${SUIT_COLOR[suitOf(plays[0]!.card)]}`}>
-                  {SUIT_GLYPH[suitOf(plays[0]!.card)]}
-                </span>
-              </>
-            ) : (
-              <span>{leader === self ? 'You lead' : `${nameOf(leader!)} leads`}</span>
-            )}
-          </div>
-        )
       )}
       {replay === null && reveal !== null && (
         <div class="trump-reveal" role="status" data-testid="trump-reveal">

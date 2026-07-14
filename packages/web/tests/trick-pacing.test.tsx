@@ -319,57 +319,34 @@ describe('staged reveals — plays buffered under a hold never land at once (the
   });
 });
 
-describe('trick context — who led and the suit to follow', () => {
-  it('names the leader and shows the lead suit from the first painted play', () => {
+describe('lead-card ring — who led, wordless (R3)', () => {
+  const lead = { seat: 1, card: '9C', afterReveal: false } as const; // leader → left for self 0
+  const follow = { seat: 2, card: 'KC', afterReveal: false } as const; // → top
+
+  it('rings the first play and only the first play; the live who-led text chip is gone', () => {
     const { container } = render(
-      <TrickArea
-        self={0}
-        trick={[{ seat: 1, card: '9H', afterReveal: false }]}
-        cues={[]}
-        seats={seats}
-        leader={1}
-        onCueDone={vi.fn()}
-      />,
+      <TrickArea self={0} trick={[lead, follow]} cues={[]} seats={seats} onCueDone={vi.fn()} />,
     );
-    const ctx = screen.getByTestId('trick-context');
-    expect(ctx.textContent).toContain('Thankachen led');
-    expect(container.querySelector('.trick-context .lead-suit')!.textContent).toBe('♥');
-    expect(container.querySelector('.trick-context .lead-suit.red')).not.toBeNull();
+    expect(container.querySelectorAll('.trick-card')).toHaveLength(2);
+    expect(container.querySelectorAll('.trick-card.lead')).toHaveLength(1);
+    expect(container.querySelector('.trick-card.pos-left')!.classList.contains('lead')).toBe(true); // leader seat 1
+    expect(container.querySelector('.trick-card.pos-top')!.classList.contains('lead')).toBe(false); // follower seat 2
+    expect(screen.queryByTestId('trick-context')).toBeNull(); // live "X led ♣" text removed
   });
 
-  it('empty felt: says who leads next (server-said trickLeader), no suit yet', () => {
+  it('during a trick_won hold the winner ring wins — no lead ring competes', () => {
+    vi.useFakeTimers(); // the trick_won useEffect arms real 1800/2220ms timers that
+    //                     otherwise fire into the unmounted component (act warning).
+    //                     afterEach restores real timers — same pattern as the pre-existing
+    //                     hold test at trick-pacing.test.tsx:353.
+    // lastTrick: winner seat 2 (partner of self 0 → top). The held trick paints
+    // .won on the winner + .spent on the rest; .lead is only emitted when no
+    // winner exists, so it can never co-occur.
+    const cue = trickWonCue(40, 2, 5, lastTrick);
     const { container } = render(
-      <TrickArea self={0} trick={[]} cues={[]} seats={seats} leader={2} onCueDone={vi.fn()} />,
+      <TrickArea self={0} trick={[]} cues={[cue]} seats={seats} onCueDone={vi.fn()} />,
     );
-    expect(screen.getByTestId('trick-context').textContent).toContain('Kuriakose leads');
-    expect(container.querySelector('.lead-suit')).toBeNull();
-  });
-
-  it('first-person copy when you lead', () => {
-    render(<TrickArea self={0} trick={[]} cues={[]} seats={seats} leader={0} onCueDone={vi.fn()} />);
-    expect(screen.getByTestId('trick-context').textContent).toContain('You lead');
-  });
-
-  it('during a trick_won hold it reflects the HELD trick, not buffered next-trick plays', () => {
-    vi.useFakeTimers();
-    const cue = trickWonCue(30, 2, 5, lastTrick); // lastTrick: led by seat 0 (You), hearts
-    render(
-      <TrickArea
-        self={0}
-        trick={[{ seat: 1, card: '9C', afterReveal: false }]}
-        cues={[cue]}
-        seats={seats}
-        leader={1}
-        onCueDone={vi.fn()}
-      />,
-    );
-    const ctx = screen.getByTestId('trick-context');
-    expect(ctx.textContent).toContain('You led');
-    expect(ctx.querySelector('.lead-suit')!.textContent).toBe('♥'); // not the buffered club
-  });
-
-  it('hidden with no leader and an empty felt (pre-playing phases)', () => {
-    render(<TrickArea self={0} trick={[]} cues={[]} seats={seats} onCueDone={vi.fn()} />);
-    expect(screen.queryByTestId('trick-context')).toBeNull();
+    expect(container.querySelectorAll('.trick-card.lead')).toHaveLength(0);
+    expect(container.querySelector('.trick-card.won')).not.toBeNull();
   });
 });

@@ -263,14 +263,20 @@ describe('bot/away chips', () => {
   });
 });
 
-describe('trick context indicator', () => {
-  it('playing phase, empty felt: names the next leader from view.trickLeader (server-said)', () => {
-    renderTable({ view: playingView({ trickLeader: 2, turn: 2 }), seats: mkSeats(), legal: [] });
-    expect(screen.getByTestId('trick-context').textContent).toContain('Kuriakose leads');
+describe('lead-card ring (R3)', () => {
+  it('playing phase with a card down: the leader’s card carries .lead; no live trick-context text', () => {
+    const { container } = renderTable({
+      view: playingView({ trick: [{ seat: 1, card: '9H', afterReveal: false }], trickLeader: 1 }),
+      seats: mkSeats(),
+      legal: [],
+    });
+    expect(container.querySelector('.trick-card.lead')).not.toBeNull();
+    expect(screen.queryByTestId('trick-context')).toBeNull(); // live who-led chip removed
   });
 
-  it('bidding phase: no trick context chip', () => {
-    renderTable({ view: mkView(), seats: mkSeats() });
+  it('bidding phase: no lead ring, no trick-context chip', () => {
+    const { container } = renderTable({ view: mkView(), seats: mkSeats() });
+    expect(container.querySelector('.trick-card.lead')).toBeNull();
     expect(screen.queryByTestId('trick-context')).toBeNull();
   });
 });

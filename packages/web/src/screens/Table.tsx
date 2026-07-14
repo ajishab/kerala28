@@ -391,7 +391,6 @@ export function TableView(props: TableViewProps) {
             trick={view.trick}
             cues={state.cues}
             seats={seats}
-            leader={view.phase === 'playing' ? view.trickLeader : null}
             onCueDone={onCueDone}
             replay={replaySel === null ? null : { trick: replaySel.trick, label: `Trick ${replaySel.index} — Hand ${replaySel.hand}` }}
             onExitReplay={() => props.onReplay?.('live')}
