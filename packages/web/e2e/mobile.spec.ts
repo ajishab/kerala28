@@ -5,12 +5,14 @@ async function noHorizontalScroll(page: import('@playwright/test').Page): Promis
   return page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 }
 
-/** R1 vertical twin: the table screen may never exceed one visual viewport.
- *  In emulation dvh === vh === innerHeight, so this catches total-content
- *  overflow and below-the-fold layout — the dvh swap itself is covered by
- *  CSS grep + the live iPhone checklist. */
-async function noVerticalScroll(page: import('@playwright/test').Page): Promise<boolean> {
-  return page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight);
+/** R2 (round 5): the mobile table is now ALLOWED to scroll — the always-
+ *  expanded panel flows below the one-screen play column. This asserts the
+ *  page DOES scroll (the panel is genuinely below the fold), the inverse of
+ *  Plan 9's retired noVerticalScroll. In emulation dvh === vh === innerHeight,
+ *  so the dvh sizing itself is covered by CSS grep + the live iPhone checklist;
+ *  this catches the below-the-fold layout. */
+async function pageScrolls(page: import('@playwright/test').Page): Promise<boolean> {
+  return page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight);
 }
 
 async function insideViewport(page: import('@playwright/test').Page, selector: string): Promise<boolean> {
@@ -32,7 +34,7 @@ async function auditTapTargets(page: import('@playwright/test').Page): Promise<s
   return boxes.filter((b) => Math.min(b.w, b.h) < 40).map((b) => `${b.label} (${Math.round(b.w)}x${Math.round(b.h)})`);
 }
 
-test('375x667: no horizontal scroll and comfortable tap targets on Home and at the table', async ({ browser }) => {
+test('375x667: no horizontal scroll, hand fully in-viewport, always-expanded panel below the scroll', async ({ browser }) => {
   test.setTimeout(180_000);
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
@@ -40,27 +42,29 @@ test('375x667: no horizontal scroll and comfortable tap targets on Home and at t
   expect(await noHorizontalScroll(page)).toBe(true);
   expect(await auditTapTargets(page)).toEqual([]);
   await startBotGame(page);
-  // R1: the play loop never sits below the fold — no page scroll, and the
-  // hand fan's full box is inside the visual viewport.
-  expect(await noVerticalScroll(page)).toBe(true);
+
+  // R2 anti-cutoff guarantee (survives from Plan 9): the play loop stays fully
+  // within the first viewport — the hand fan's whole box, no toolbar cutoff.
   expect(await insideViewport(page, '.hand-fan')).toBe(true);
-  // Always-open history: docked in-flow below the table UI — present at
-  // 375x667 without any toggle, and it must not widen the page.
+
+  // R2 new contract: the page IS allowed to scroll — the always-expanded panel
+  // flows below the one-screen play column (reverses noVerticalScroll).
+  expect(await pageScrolls(page)).toBe(true);
+
+  // R1: the panel is always present (no toggle) and its Moves tab is docked
+  // below the fold; both are in the DOM without any expand step.
   await expect(page.getByTestId('history-panel')).toBeVisible();
-  // R3: the docked panel's tab strip is part of the one-screen budget
   await expect(page.getByTestId('panel-tab-moves')).toBeVisible();
-  expect(await insideViewport(page, '[role="tablist"]')).toBe(true);
-  // R1×R3: EXPANDING the dock stays inside the budget too — no page scroll,
-  // and the hand fan never paints over the tab strip (its card buttons would
-  // intercept taps on the tabs' upper edge).
-  await page.getByTestId('panel-toggle').click();
-  expect(await noVerticalScroll(page)).toBe(true);
-  expect(await insideViewport(page, '.hand-fan')).toBe(true);
-  const fanBox = (await page.locator('.hand-fan').boundingBox())!;
-  const stripBox = (await page.locator('[role="tablist"]').boundingBox())!;
-  expect(fanBox.y + fanBox.height).toBeLessThanOrEqual(stripBox.y + 0.5);
-  await page.getByTestId('panel-toggle').click(); // back to collapsed for anything below
+
+  // Never horizontal; tap targets comfortable (the removed toggle simply no
+  // longer appears in the audit; the docked tab/replay buttons stay ≥44px).
   expect(await noHorizontalScroll(page)).toBe(true);
   expect(await auditTapTargets(page)).toEqual([]);
+
+  // The panel is reachable by scrolling: once scrolled into view the tab strip
+  // sits fully inside the viewport.
+  await page.getByTestId('history-panel').scrollIntoViewIfNeeded();
+  expect(await insideViewport(page, '[role="tablist"]')).toBe(true);
+
   await ctx.close();
 });
