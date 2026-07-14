@@ -180,6 +180,42 @@ describe('NameBox', () => {
   });
 });
 
+describe('NameBox — guest sign-in block (R4)', () => {
+  const signinTokens = (rename = vi.fn(async () => ({ ok: true as const }))) => ({
+    ...stubTokens(rename),
+    kind: 'supabase' as const,
+    signIn: { available: true, withEmail: vi.fn(async () => ({ ok: false })) },
+  });
+
+  it('for an anonymous guest on a sign-in-capable build, renders sign-in link -> guest caption -> Name, in order', async () => {
+    const onSignIn = vi.fn();
+    render(<NameBox api={stubApi()} tokens={signinTokens()} onSignIn={onSignIn} />);
+    await screen.findByTestId('name-box');
+    const link = screen.getByTestId('signin-link');
+    const caption = screen.getByTestId('guest-caption');
+    const input = screen.getByLabelText('Name');
+    // DOM order: link before caption before the Name input
+    expect(link.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(caption.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => screen.getByTestId('signin-link').click());
+    expect(onSignIn).toHaveBeenCalled();
+  });
+
+  it('omits the sign-in link + caption at the join gate (no onSignIn) even on a sign-in-capable build', async () => {
+    render(<NameBox api={stubApi()} tokens={signinTokens()} />);
+    await screen.findByTestId('name-box');
+    expect(screen.queryByTestId('signin-link')).toBeNull();
+    expect(screen.queryByTestId('guest-caption')).toBeNull();
+  });
+
+  it('omits the guest caption on a guest-only build (signIn unavailable) even with onSignIn', async () => {
+    render(<NameBox api={stubApi()} tokens={stubTokens()} onSignIn={vi.fn()} />);
+    await screen.findByTestId('name-box');
+    expect(screen.queryByTestId('signin-link')).toBeNull();
+    expect(screen.queryByTestId('guest-caption')).toBeNull();
+  });
+});
+
 // ---- Table join gate (invite links: rename BEFORE the seat snapshot) ----
 
 function fakeSock(): GameSocket & { sent: string[] } {

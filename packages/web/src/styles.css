@@ -182,6 +182,7 @@ h1, h2 { margin: 0.2em 0; }
   background: var(--chrome-1); color: var(--text-hi); padding: 8px;
 }
 .name-box p { flex-basis: 100%; margin: 0; font-size: 0.8rem; }
+.guest-caption { margin: -2px 0 0; text-align: center; font-size: var(--fs-xs); }
 .install-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .install-btn { background: transparent; border: 1px solid var(--kasavu-line); border-radius: var(--radius-pill); }
 .install-btn::before {

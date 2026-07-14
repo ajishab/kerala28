@@ -142,20 +142,34 @@ describe('rejoin banner (G2) + navigation entries', () => {
     expect(container.querySelector('.ad-headroom')!.textContent).toBe('');
   });
 
-  it('shows "Have an account? Sign in" only when sign-in is available; it navigates to Profile', () => {
+  it('shows the sign-in link + guest caption above Name only when sign-in is available; the link navigates to Profile', async () => {
     const navigate = vi.fn();
-    const { rerender } = render(
-      <Home api={stubApi()} tokens={stubTokens} navigate={navigate} session={null} saveSession={vi.fn()} />,
-    );
-    expect(screen.queryByTestId('signin-link')).toBeNull();
+    const anonApi = () =>
+      stubApi({
+        getMe: vi.fn(async () => ({
+          ok: true as const,
+          value: { playerId: 'p1', handle: 'Guest-AB12', isAnonymous: true, records: [], ratings: [] },
+        })),
+      });
 
+    // guest-only build (signIn unavailable): Name renders, but no link/caption
+    const { rerender } = render(
+      <Home api={anonApi()} tokens={stubTokens} navigate={navigate} session={null} saveSession={vi.fn()} />,
+    );
+    await screen.findByTestId('name-box');
+    expect(screen.queryByTestId('signin-link')).toBeNull();
+    expect(screen.queryByTestId('guest-caption')).toBeNull();
+
+    // sign-in-capable build: link + caption appear; the link navigates to profile
     const signinTokens: TokenProvider = {
       ...stubTokens,
       kind: 'supabase',
       signIn: { available: true, withEmail: vi.fn(async () => ({ ok: false })) },
     };
-    rerender(<Home api={stubApi()} tokens={signinTokens} navigate={navigate} session={null} saveSession={vi.fn()} />);
-    act(() => screen.getByTestId('signin-link').click());
+    rerender(<Home api={anonApi()} tokens={signinTokens} navigate={navigate} session={null} saveSession={vi.fn()} />);
+    const link = await screen.findByTestId('signin-link');
+    expect(screen.getByTestId('guest-caption')).toBeTruthy();
+    act(() => link.click());
     expect(navigate).toHaveBeenCalledWith({ name: 'profile' });
   });
 });
