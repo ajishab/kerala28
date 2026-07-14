@@ -5,8 +5,8 @@
   "start_url": "/#/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0b3d2e",
-  "theme_color": "#0b3d2e",
+  "background_color": "#16130f",
+  "theme_color": "#16130f",
   "icons": [
     { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
     { "src": "/icons/maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }

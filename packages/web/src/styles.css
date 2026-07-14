@@ -2,62 +2,95 @@
    Motion numbers mirror the JS constants in components/TrickArea.tsx:
    --dur-cue = CUE_MS (900), --dur-sweep = SWEEP_MS (420), --dur-reveal = REVEAL_MS (1400). */
 :root {
-  /* backwater greens */
-  --felt: #0d4233;
+  /* == NEW: room chrome — warm charcoal (teak-in-shadow), 4 elevation tiers == */
+  --chrome-0: #16130f;                       /* page floor — body background base */
+  --chrome-1: #1e1a15;                       /* panels: sidebar, docked panel, sheets' frame */
+  --chrome-2: #262119;                       /* raised rows: player bar, tab strip, status row */
+  --chrome-3: #322c22;                       /* hover / selected / pressed surfaces */
+  --chrome-line:        rgba(242, 236, 220, 0.08);   /* hairline on chrome */
+  --chrome-line-strong: rgba(242, 236, 220, 0.15);   /* borders that must read */
+
+  /* == NEW: text tiers on chrome (cream family — warm, never pure white) == */
+  --text-hi:  #f2ecdd;   /* primary text on chrome (>= 12:1 on --chrome-1) */
+  --text-mid: #b7ad99;   /* secondary (>= 7:1 on --chrome-1) */
+  --text-low: #877e6c;   /* micro-labels/disabled ONLY, never body copy (~4.6:1) */
+
+  /* == SURVIVES: backwater greens — now scoped to the felt surface only == */
+  --felt:      #0d4233;
+  --felt-hi:   #115240;   /* NEW: lit center of the felt gradient */
   --felt-deep: #062a1f;
-  --ink: #0d201a;
-  /* kasavu cloth */
-  --paper: #f6f1e3;
-  --paper-dim: #cbc4ad;
-  /* zari / brass golds */
-  --accent: #d9a62e;
+  --ink:       #0d201a;
+
+  /* == SURVIVES: kasavu cloth == */
+  --paper:     #f6f1e3;
+  --paper-dim: #cbc4ad;   /* on-felt secondary text; on chrome use --text-mid instead */
+
+  /* == SURVIVES: zari / brass golds == */
+  --accent:     #d9a62e;
   --accent-ink: #33260a;
-  --glow: #ffdf9e;
-  --danger: #c0392b;
-  --card-red: #a93226;        /* suit glyphs ON CREAM only (two-reds rule) */
+  --glow:       #ffdf9e;
+  --danger:     #c0392b;
+  --card-red:      #a93226;   /* suit glyphs ON CREAM only (two-reds rule) */
   --card-red-lift: #ff8d7e;   /* suit glyphs ON DARK surfaces */
-  --card-black: #17251f;
-  /* kasavu identity */
-  --kasavu: #c9a227;
+  --card-black:    #17251f;
+  --kasavu:      #c9a227;
   --kasavu-line: rgba(201, 162, 39, 0.55);
-  --brass: #b3801f;
-  --lamp: rgba(255, 214, 122, 0.28);
-  --scrim: rgba(6, 42, 31, 0.93);
-  --well: rgba(4, 26, 19, 0.55);
-  /* radii */
-  --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 16px;
-  --radius-pill: 999px;
-  /* elevation + edge light */
+  --brass:       #b3801f;
+  --lamp:        rgba(255, 214, 122, 0.28);
+  --well:        rgba(4, 26, 19, 0.55);   /* dark-green glass — ON-FELT elements only */
+
+  /* == REMAPPED: scrim retunes from green to warm charcoal (room, not water) == */
+  --scrim: rgba(14, 12, 9, 0.92);
+
+  /* == NEW: typography scale (system stack unchanged) == */
+  --fs-2xs: 0.68rem;   /* micro-labels — always uppercase + --ls-caps */
+  --fs-xs:  0.75rem;   /* chips, counts, move rows */
+  --fs-sm:  0.85rem;   /* dense body: nameplates, status cells */
+  --fs-md:  1rem;      /* body, card center */
+  --fs-lg:  1.25rem;   /* section titles, stepper value */
+  --fs-xl:  1.6rem;    /* reveal glyph companion, big numbers */
+  --fs-2xl: 2.1rem;    /* brand, table code */
+  --fw-reg: 400; --fw-med: 600; --fw-bold: 700; --fw-black: 800;
+  --ls-caps: 0.08em; --ls-tight: -0.01em; --ls-code: 0.3em;
+
+  /* == NEW: card + avatar size model == */
+  --card-w: 58px;  --card-h: 82px;          /* phone default; retuned at >=900px */
+  --card-w-mini: 18px; --card-h-mini: 25px; /* Moves-tab mini cards */
+  --avatar-plate: 36px; --avatar-bar: 40px; --avatar-row: 20px; --avatar-end: 48px;
+
+  /* == NEW: phone height-budget variables == */
+  --status-h: 48px; --bar-h: 56px; --hand-h: 94px; --tabstrip-h: 44px;
+
+  /* == SURVIVES: radii == */
+  --radius-sm: 6px; --radius: 10px; --radius-lg: 16px; --radius-pill: 999px;
+
+  /* == SURVIVES: elevation + edge light == */
   --shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   --elev-1: 0 2px 8px rgba(0, 0, 0, 0.35);
   --elev-2: 0 6px 18px rgba(0, 0, 0, 0.45);
   --elev-3: 0 10px 32px rgba(0, 0, 0, 0.55);
-  --edge-hi: inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  --edge-hi-soft: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --edge-hi:      inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --edge-hi-soft: inset 0 1px 0 rgba(255, 255, 255, 0.10);
   --ring-turn: 0 0 0 2px var(--glow), 0 0 14px 2px var(--lamp);
-  --ring-win: 0 0 0 2px var(--kasavu), 0 0 16px 4px var(--lamp);
-  /* motion */
-  --dur-tap: 120ms;
-  --dur-move: 240ms;
-  --dur-sweep: 420ms;
-  --dur-cue: 900ms;
-  --dur-reveal: 1400ms;
-  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ring-win:  0 0 0 2px var(--kasavu), 0 0 16px 4px var(--lamp);
+
+  /* == SURVIVES: motion — mirrors of TrickArea constants, DO NOT RETUNE == */
+  --dur-tap: 120ms; --dur-move: 240ms; --dur-sweep: 420ms;
+  --dur-cue: 900ms; --dur-reveal: 1400ms;
+  --ease-out:    cubic-bezier(0.22, 0.61, 0.36, 1);
   --ease-settle: cubic-bezier(0.34, 1.3, 0.64, 1);
-  --ease-in: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  /* focus */
-  --focus-ring: 0 0 0 2px var(--felt-deep), 0 0 0 4px var(--glow);
+  --ease-in:     cubic-bezier(0.55, 0.06, 0.68, 0.19);
+
+  /* == REMAPPED: focus ring — outer ring now anchors on chrome, not felt-deep == */
+  --focus-ring: 0 0 0 2px var(--chrome-0), 0 0 0 4px var(--glow);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
   background:
-    radial-gradient(ellipse 120% 90% at 50% 28%, transparent 55%, rgba(0, 0, 0, 0.4) 100%),
-    radial-gradient(120% 60% at 50% -10%, var(--lamp), transparent 60%),
-    radial-gradient(circle at 50% 30%, var(--felt), var(--felt-deep));
-  color: var(--paper);
+    radial-gradient(120% 70% at 50% -10%, rgba(255, 214, 122, 0.05), transparent 55%),
+    linear-gradient(180deg, #1a1611, var(--chrome-0));
+  color: var(--text-hi);
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
@@ -72,20 +105,20 @@ input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   padding: 12px 12px calc(16px + env(safe-area-inset-bottom));
   display: flex; flex-direction: column; gap: 12px;
 }
-.brand { font-size: 2rem; letter-spacing: 0.04em; margin: 0; color: var(--paper); font-weight: 800; }
+.brand { font-size: 2rem; letter-spacing: 0.04em; margin: 0; color: var(--text-hi); font-weight: 800; }
 .brand::after {
   content: ''; display: block; width: 2.2em; height: 3px; margin-top: 4px; border-radius: 2px;
   background: linear-gradient(90deg, var(--kasavu), var(--glow));
 }
 h1, h2 { margin: 0.2em 0; }
 .error { color: #ffb4a8; margin: 4px 0; }
-.muted { color: var(--paper-dim); }
+.muted { color: var(--text-mid); }
 .hint { color: var(--glow); font-size: 0.9rem; margin: 2px 0; }
 
 /* ===== buttons — gold is zari: exactly two gold buttons, never fills everywhere ===== */
 .btn {
-  border: 1px solid rgba(246, 241, 227, 0.22); border-radius: var(--radius);
-  background: rgba(246, 241, 227, 0.08); color: var(--paper);
+  border: 1px solid var(--chrome-line-strong); border-radius: var(--radius);
+  background: rgba(242, 236, 220, 0.06); color: var(--text-hi);
   padding: 10px 16px; min-height: 44px;
   box-shadow: var(--edge-hi-soft);
   transition: transform var(--dur-tap) var(--ease-out);
@@ -128,24 +161,24 @@ h1, h2 { margin: 0.2em 0; }
 }
 .home-section { display: flex; flex-direction: column; gap: 8px; }
 .join-code input {
-  border-radius: var(--radius); border: 1px solid var(--kasavu-line); background: var(--well);
-  box-shadow: var(--edge-hi-soft); color: var(--paper); padding: 10px;
-  font-size: 1.2rem; letter-spacing: 0.3em; text-transform: uppercase; width: 100%;
+  border-radius: var(--radius); border: 1px solid var(--chrome-line-strong); background: var(--chrome-2);
+  box-shadow: var(--edge-hi-soft); color: var(--text-hi); padding: 10px;
+  font-size: var(--fs-lg); letter-spacing: var(--ls-code); text-transform: uppercase; width: 100%;
 }
 .ad-headroom { min-height: 64px; margin-top: auto; }  /* reserved banner zone — no ads in v1 */
 .name-box {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  background: var(--well); border: 1px solid var(--kasavu-line);
+  background: var(--chrome-2); border: 1px solid var(--chrome-line-strong);
   border-radius: var(--radius); padding: 8px 12px;
 }
 .name-box label {
-  color: var(--paper-dim); font-size: 0.68rem;
-  text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--text-mid); font-size: var(--fs-2xs);
+  text-transform: uppercase; letter-spacing: var(--ls-caps);
 }
 .name-box input {
   flex: 1; min-width: 10rem; min-height: 36px;
-  border-radius: var(--radius); border: 1px solid var(--kasavu-line);
-  background: rgba(4, 26, 19, 0.55); color: var(--paper); padding: 8px;
+  border-radius: var(--radius); border: 1px solid var(--chrome-line-strong);
+  background: var(--chrome-1); color: var(--text-hi); padding: 8px;
 }
 .name-box p { flex-basis: 100%; margin: 0; font-size: 0.8rem; }
 .install-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -174,7 +207,7 @@ h1, h2 { margin: 0.2em 0; }
 .seat-badge.turn { border-color: var(--glow); box-shadow: var(--edge-hi-soft), var(--ring-turn); }
 .seat-chip {
   background: rgba(246, 241, 227, 0.16); border-radius: var(--radius-pill); padding: 1px 8px;
-  font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em;
+  font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: var(--ls-caps);
 }
 .seat-count { color: var(--paper-dim); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .emote-slot { min-height: 1.3rem; font-size: 1.15rem; line-height: 1; }
@@ -213,7 +246,7 @@ h1, h2 { margin: 0.2em 0; }
   display: flex; align-items: center; gap: 5px;
   background: var(--well); border: 1px solid var(--kasavu-line);
   border-radius: var(--radius-pill); padding: 2px 10px;
-  font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--paper-dim);
+  font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: var(--ls-caps); color: var(--paper-dim);
 }
 .trick-context .lead-suit { font-size: 0.9rem; text-transform: none; letter-spacing: 0; }
 .trick-context .lead-suit.red { color: var(--card-red-lift); }  /* two-reds rule: dark substrate */
@@ -273,7 +306,7 @@ h1, h2 { margin: 0.2em 0; }
 .emote-picker { display: flex; gap: 8px; justify-content: center; padding: 2px 0; }
 .emote-btn {
   min-width: 44px; min-height: 44px; font-size: 1.3rem;
-  background: var(--well); border: 1px solid rgba(246, 241, 227, 0.2); border-radius: var(--radius);
+  background: var(--chrome-2); border: 1px solid var(--chrome-line-strong); border-radius: var(--radius);
 }
 .emote-btn:disabled { opacity: 0.4; cursor: default; }
 
@@ -287,8 +320,8 @@ h1, h2 { margin: 0.2em 0; }
   border-radius: var(--radius); box-shadow: var(--edge-hi-soft);
 }
 .trump-box-label {
-  color: var(--paper-dim); font-size: 0.68rem;
-  text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--paper-dim); font-size: var(--fs-2xs);
+  text-transform: uppercase; letter-spacing: var(--ls-caps);
 }
 
 /* status strip — a narrow beam of the table's hem; the accent's resting home */
@@ -300,7 +333,7 @@ h1, h2 { margin: 0.2em 0; }
 }
 .trump-chip {
   background: rgba(246, 241, 227, 0.16); border-radius: var(--radius-pill); padding: 0 10px;
-  font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em;
+  font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: var(--ls-caps);
 }
 .trump-glyph {
   font-size: 1.1rem; padding: 0 6px; border-radius: var(--radius-pill);
@@ -315,10 +348,10 @@ h1, h2 { margin: 0.2em 0; }
 
 .table-tools { display: flex; gap: 8px; justify-content: center; }
 .tool-btn {
-  background: var(--well); color: var(--paper-dim);
-  border: 1px solid var(--kasavu-line); border-radius: var(--radius-pill);
+  background: var(--chrome-2); color: var(--text-mid);
+  border: 1px solid var(--chrome-line-strong); border-radius: var(--radius-pill);
   padding: 4px 12px; min-height: 44px;
-  font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em;
+  font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: var(--ls-caps);
 }
 .tool-btn[aria-pressed='true'] { color: var(--accent-ink); background: var(--glow); border-color: var(--brass); }
 
@@ -395,8 +428,8 @@ h1, h2 { margin: 0.2em 0; }
 
 /* ===== sheets / pickers — the sheet's kasavu hem ===== */
 .sheet {
-  background: linear-gradient(180deg, rgba(10, 50, 38, 0.92), rgba(6, 32, 24, 0.92));
-  border: 1px solid var(--kasavu-line);
+  background: linear-gradient(180deg, #221d17f2, #1a1611f2);
+  border: 1px solid var(--chrome-line-strong);
   border-top: 3px solid var(--kasavu);
   border-radius: var(--radius-lg); box-shadow: var(--elev-3);
   padding: 12px; display: flex; flex-direction: column; gap: 10px;
@@ -415,8 +448,8 @@ h1, h2 { margin: 0.2em 0; }
 /* ===== history panel — always open: in-flow dock (mobile) / sticky right
    column at ≥900px. No longer fixed; the old z-19 sheet slot is retired. ===== */
 .history-panel {
-  background: rgba(6, 32, 24, 0.97);
-  border: 1px solid var(--kasavu-line); border-top: 3px solid var(--kasavu);
+  background: var(--chrome-1);
+  border: 1px solid var(--chrome-line); border-top: 3px solid var(--kasavu);
   border-radius: var(--radius-lg); box-shadow: var(--elev-2);
   padding: 8px 12px;
   max-height: 200px; overflow-y: auto;   /* mobile dock: capped, scrolls inside */
@@ -448,7 +481,7 @@ h1, h2 { margin: 0.2em 0; }
 @keyframes overlay-in { from { opacity: 0; } }
 .reconnect-pill, .update-pill {
   position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 15;
-  background: rgba(4, 26, 19, 0.9); border: 1px solid var(--accent); border-radius: var(--radius-pill);
+  background: var(--chrome-1); border: 1px solid var(--accent); border-radius: var(--radius-pill);
   padding: 6px 16px; animation: pulse 1.2s infinite;
 }
 @keyframes pulse { 50% { opacity: 0.55; } }
@@ -458,7 +491,7 @@ h1, h2 { margin: 0.2em 0; }
 }
 .toasts { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); z-index: 18; display: flex; flex-direction: column; gap: 6px; }
 .toast {
-  background: rgba(4, 26, 19, 0.9); border: 1px solid rgba(246, 241, 227, 0.12);
+  background: var(--chrome-2); border: 1px solid var(--chrome-line-strong);
   border-radius: var(--radius); padding: 8px 14px; white-space: nowrap;
 }
 
@@ -467,18 +500,18 @@ h1, h2 { margin: 0.2em 0; }
 .waiting-panel { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: auto 0; }
 .table-code { font-size: 2.4rem; letter-spacing: 0.3em; font-weight: 800; color: var(--glow); margin: 0; }
 .joined-list { list-style: none; padding: 0; margin: 0; text-align: center; }
-.save-stats { border-top: 1px solid rgba(246, 241, 227, 0.25); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.save-stats { border-top: 1px solid var(--chrome-line-strong); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .records, .rank-table { border-collapse: collapse; width: 100%; }
-.records td, .records th, .rank-table td, .rank-table th { border-bottom: 1px solid rgba(246, 241, 227, 0.15); padding: 6px 10px; text-align: left; }
+.records td, .records th, .rank-table td, .rank-table th { border-bottom: 1px solid var(--chrome-line-strong); padding: 6px 10px; text-align: left; }
 .handle-edit, .upgrade { display: flex; flex-direction: column; gap: 6px; }
 .handle-edit input, .upgrade input {
-  border-radius: var(--radius); border: 1px solid var(--kasavu-line);
-  background: var(--well); box-shadow: var(--edge-hi-soft); color: var(--paper); padding: 10px;
+  border-radius: var(--radius); border: 1px solid var(--chrome-line-strong);
+  background: var(--chrome-2); color: var(--text-hi); padding: 10px;
 }
 .how-header { display: flex; justify-content: space-between; align-items: center; }
 .how-caption { color: var(--paper-dim); min-height: 3em; }
 .how-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; }
-.tutorial-stage { border: 1px dashed rgba(246, 241, 227, 0.2); border-radius: var(--radius); overflow: hidden; }
+.tutorial-stage { border: 1px dashed var(--chrome-line-strong); border-radius: var(--radius); overflow: hidden; }
 .tutorial-stage .screen { min-height: unset; }
 
 /* ===== reduced motion — blanket kill; the reveal keeps a static glow ===== */
