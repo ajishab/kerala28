@@ -524,6 +524,10 @@ h1, h2 { margin: 0.2em 0; }
 .table-code { font-size: 2.4rem; letter-spacing: 0.3em; font-weight: 800; color: var(--glow); margin: 0; }
 .joined-list { list-style: none; padding: 0; margin: 0; text-align: center; }
 .save-stats { border-top: 1px solid var(--chrome-line-strong); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.end-players { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+.end-player { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--text-mid); max-width: 72px; }
+.end-player .end-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 72px; }
+.avatar { display: block; border-radius: 50%; }
 .records, .rank-table { border-collapse: collapse; width: 100%; }
 .records td, .records th, .rank-table td, .rank-table th { border-bottom: 1px solid var(--chrome-line-strong); padding: 6px 10px; text-align: left; }
 .handle-edit, .upgrade { display: flex; flex-direction: column; gap: 6px; }

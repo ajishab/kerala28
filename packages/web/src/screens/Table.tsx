@@ -448,6 +448,7 @@ export function TableView(props: TableViewProps) {
       {view.winner !== null && (
         <MatchEnd
           view={view}
+          seats={seats}
           sameSeats={props.rematchSameSeats}
           showSavePrompt={props.showSavePrompt}
           onRematch={props.onRematch}

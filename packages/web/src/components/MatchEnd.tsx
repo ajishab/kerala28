@@ -1,4 +1,6 @@
 import { teamOf, type SeatView, type Team } from '@kerala28/engine';
+import type { SeatInfo } from '../protocol';
+import { Avatar } from './Avatar';
 
 export const SAVE_PROMPT_KEY = 'k28.saveprompt.v1';
 
@@ -9,6 +11,8 @@ export interface MatchEndProps {
    *  becomes the explicitly-labeled create-new-table fallback. */
   sameSeats: boolean;
   showSavePrompt: boolean;
+  /** Optional: renders the 48px avatar strip. Absent in direct test renders. */
+  seats?: SeatInfo[] | null;
   onRematch(): void;
   onHome(): void;
   onSaveStats(): void;
@@ -21,7 +25,7 @@ export interface MatchEndProps {
  *  (research §4.4, GameTable rematch primitive); when the server says
  *  same-seats is impossible (a human seat abandoned), the button is relabeled
  *  to the honest new-table flow — never a silent reshuffle. */
-export function MatchEnd({ view, sameSeats, showSavePrompt, onRematch, onHome, onSaveStats, onDismissSave }: MatchEndProps) {
+export function MatchEnd({ view, sameSeats, showSavePrompt, seats, onRematch, onHome, onSaveStats, onDismissSave }: MatchEndProps) {
   if (view.winner === null) return null;
   const myTeam = teamOf(view.seat);
   const won = view.winner === myTeam;
@@ -35,6 +39,18 @@ export function MatchEnd({ view, sameSeats, showSavePrompt, onRematch, onHome, o
           ? `Cut! ${loser === myTeam ? 'You' : 'They'} fell to ${view.scores[loser]} — reaching -${view.target} ends the match.`
           : `First to ${view.target}: final score ${view.scores[0]} : ${view.scores[1]}.`}
       </p>
+      {seats != null && (
+        <div class="end-players">
+          {seats
+            .filter((s) => s.occupied)
+            .map((s) => (
+              <div class="end-player" key={s.seat}>
+                <Avatar handle={s.handle} isBot={s.isBot} size={48} />
+                <span class="end-name">{s.seat === view.seat ? 'You' : s.handle}</span>
+              </div>
+            ))}
+        </div>
+      )}
       <button class="btn primary" data-testid="match-end-rematch" onClick={onRematch}>
         {sameSeats ? 'Rematch — same seats' : 'Rematch (new table, same format)'}
       </button>

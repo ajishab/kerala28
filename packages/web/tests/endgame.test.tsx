@@ -8,7 +8,7 @@ import { MatchEnd, SAVE_PROMPT_KEY } from '../src/components/MatchEnd';
 import { SESSION_KEY } from '../src/session';
 import type { GameSocket } from '../src/socket';
 import { Table } from '../src/screens/Table';
-import { mkSeats, mkView, stateMsg } from './fixtures/server-msgs';
+import { mkSeats, mkView, playingView, stateMsg } from './fixtures/server-msgs';
 
 beforeEach(() => localStorage.clear());
 
@@ -226,5 +226,38 @@ describe('Table endgame wiring', () => {
     await mountFinished(stubApi(), guestTokens);
     expect(screen.getByTestId('match-end')).toBeTruthy();
     expect(screen.queryByTestId('save-stats')).toBeNull();
+  });
+});
+
+describe('MatchEnd player strip (R5 avatars)', () => {
+  const noop = (): void => undefined;
+
+  it('renders one avatar per occupied seat as a SIBLING of the pinned copy', () => {
+    const view = playingView({ winner: 0, phase: 'match_complete', scores: [6, 2], target: 6 });
+    render(
+      <MatchEnd
+        view={view}
+        seats={mkSeats()}
+        sameSeats={true}
+        showSavePrompt={false}
+        onRematch={noop}
+        onHome={noop}
+        onSaveStats={noop}
+        onDismissSave={noop}
+      />,
+    );
+    const strip = screen.getByTestId('match-end').querySelector('.end-players')!;
+    expect(strip.querySelectorAll('svg.avatar')).toHaveLength(4);
+    // the pinned copy element contains NO avatar markup
+    expect(screen.getByTestId('match-end-copy').querySelector('svg')).toBeNull();
+    expect(screen.getByTestId('match-end-copy').textContent).toBe('First to 6: final score 6 : 2.');
+  });
+
+  it('no seats prop → no strip (direct renders stay minimal)', () => {
+    const view = playingView({ winner: 0, phase: 'match_complete', scores: [6, 2], target: 6 });
+    render(
+      <MatchEnd view={view} sameSeats={true} showSavePrompt={false} onRematch={noop} onHome={noop} onSaveStats={noop} onDismissSave={noop} />,
+    );
+    expect(screen.getByTestId('match-end').querySelector('.end-players')).toBeNull();
   });
 });
