@@ -147,6 +147,7 @@ describe('emotes through the Table controller', () => {
       sock.onStatus!({ kind: 'open', epoch: 1 });
       sock.onMessage!(stateMsg(playingView(), playingLegal), 1);
     });
+    act(() => screen.getByTestId('emote-toggle').click()); // the picker is a popover now
     act(() => screen.getByTestId('emote-clap').click());
     expect(sock.sent).toContain('{"type":"emote","kind":"clap"}');
   });
@@ -179,6 +180,7 @@ describe('emotes through the Table controller', () => {
       sock.onMessage!(stateMsg(playingView(), playingLegal), 1);
       sock.onStatus!({ kind: 'reconnecting', epoch: 1, attempt: 1 });
     });
+    act(() => screen.getByTestId('emote-toggle').click()); // the picker is a popover now
     const before = sock.sent.length;
     act(() => screen.getByTestId('emote-clap').click());
     expect(sock.sent).toHaveLength(before);

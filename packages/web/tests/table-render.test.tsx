@@ -37,15 +37,64 @@ function renderTable(over: Partial<TableUiState>, props: Partial<Parameters<type
   );
 }
 
-describe('seat rotation — self always bottom, partner top, next seat left', () => {
+describe('seat rotation — self in the player bar, partner top plate, next seat left plate', () => {
   it.each([0, 1, 2, 3] as const)('own seat %i', (self) => {
     const { container } = renderTable({ view: mkView({ seat: self }), seats: mkSeats() });
-    const at = (sel: string): string =>
-      container.querySelector(`${sel} .seat-badge`)!.getAttribute('data-seat')!;
-    expect(at('.table-bottom')).toBe(String(self));
-    expect(at('.table-mid > .table-side:first-child')).toBe(String((self + 1) % 4)); // left
-    expect(at('.table-top')).toBe(String((self + 2) % 4)); // partner
-    expect(at('.table-mid > .table-side:last-child')).toBe(String((self + 3) % 4)); // right
+    const at = (sel: string): string => container.querySelector(sel)!.getAttribute('data-seat')!;
+    expect(at('.player-bar.seat-badge')).toBe(String(self)); // self: bottom player bar
+    expect(at('.seat-badge.plate-left')).toBe(String((self + 1) % 4)); // left
+    expect(at('.seat-badge.plate-top')).toBe(String((self + 2) % 4)); // partner
+    expect(at('.seat-badge.plate-right')).toBe(String((self + 3) % 4)); // right
+    // plates are overlaid ON the felt (poker pattern) — inside .trick-area
+    expect(container.querySelector('.trick-area .seat-badge.plate-top')).not.toBeNull();
+    expect(container.querySelectorAll('.seat-badge')).toHaveLength(4);
+  });
+});
+
+describe('player bar (chess.com analog)', () => {
+  it('carries avatar, You, team trick count, timer, emote/sound/leave tools', () => {
+    renderTable({
+      view: playingView({ trickCounts: [3, 2] }),
+      seats: mkSeats(),
+      turnAnchor: { seat: 0, at: 1000 },
+    }, { now: () => 11_000 });
+    const bar = screen.getByTestId('seat-0');
+    expect(bar.classList.contains('player-bar')).toBe(true);
+    expect(bar.querySelector('svg.avatar')).not.toBeNull();
+    expect(bar.textContent).toContain('You');
+    expect(bar.textContent).toContain('Tricks 3'); // view.trickCounts[teamOf(0)] — first consumer
+    expect(bar.querySelector('[data-testid="turn-timer"]')!.textContent).toBe('35s');
+    expect(bar.querySelector('[data-testid="emote-toggle"]')).not.toBeNull();
+    expect(bar.querySelector('[data-testid="sound-toggle"]')).not.toBeNull();
+    expect(bar.querySelector('[data-testid="leave-game"]')).not.toBeNull();
+  });
+
+  it('turn state is never color-only: the on-turn badge carries sr-only text', () => {
+    const { container } = renderTable({ view: playingView({ turn: 2 }), seats: mkSeats() });
+    const plate = container.querySelector('.seat-badge.turn')!;
+    expect(plate.getAttribute('data-seat')).toBe('2');
+    expect(plate.querySelector('.sr-only')!.textContent).toContain('on turn');
+  });
+
+  it('wires the dormant trump-caller class from view.highBid once trump is set', () => {
+    const { container } = renderTable({ view: playingView({ highBid: { seat: 1, value: 16 } }), seats: mkSeats() });
+    const caller = container.querySelector('.seat-badge.trump-caller')!;
+    expect(caller.getAttribute('data-seat')).toBe('1');
+    expect(container.querySelectorAll('.seat-badge.trump-caller')).toHaveLength(1);
+  });
+
+  it('no trump-caller marker before trump is set (bidding may still move)', () => {
+    const { container } = renderTable({ view: playingView({ trumpSet: false }), seats: mkSeats() });
+    expect(container.querySelector('.seat-badge.trump-caller')).toBeNull();
+  });
+
+  it('opponent plates carry avatars and keep the away-family chips + card counts', () => {
+    const seats = mkSeats([{ seat: 2, isBot: false, botControlled: true, resigned: true }]);
+    renderTable({ view: playingView(), seats });
+    const plate = screen.getByTestId('seat-2');
+    expect(plate.querySelector('svg.avatar')).not.toBeNull();
+    expect(plate.textContent).toContain('BOT (left)');
+    expect(plate.textContent).toContain('8 cards');
   });
 });
 

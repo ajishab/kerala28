@@ -1,4 +1,5 @@
 import { suitOf, type GameEvent, type Seat, type SeatView } from '@kerala28/engine';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { cardLabel, SUIT_COLOR, SUIT_GLYPH } from '../cards';
 import type { SeatInfo } from '../protocol';
@@ -70,6 +71,9 @@ export interface TrickAreaProps {
    *  hides the empty-felt "X leads" chip (pre-playing phases). */
   leader?: Seat | null;
   onCueDone(id: number): void;
+  /** On-felt overlays owned by the parent (seat nameplates). Rendered inside
+   *  .trick-area; purely decorative for this component. */
+  children?: ComponentChildren;
 }
 
 /** State is already final (snapshot); cues only drive transient presentation.
@@ -81,7 +85,7 @@ export interface TrickAreaProps {
  *  attaches to THAT cue at creation time — never from a scalar "last trick"
  *  field, which a later trick_won could overwrite while this cue is still
  *  queued (bot bursts can queue several trick_won cues back to back). */
-export function TrickArea({ self, trick, cues, seats, leader = null, onCueDone }: TrickAreaProps) {
+export function TrickArea({ self, trick, cues, seats, leader = null, onCueDone, children }: TrickAreaProps) {
   const current = cues[0] ?? null;
   const [sweeping, setSweeping] = useState(false);
   const held =
@@ -216,6 +220,7 @@ export function TrickArea({ self, trick, cues, seats, leader = null, onCueDone }
           {banner}
         </div>
       )}
+      {children}
     </div>
   );
 }
