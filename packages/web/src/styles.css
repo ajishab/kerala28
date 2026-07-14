@@ -255,13 +255,27 @@ h1, h2 { margin: 0.2em 0; }
   clip-path: inset(50%); white-space: nowrap;
 }
 
-/* the kasavu table hem — hairline zari outside, cream thread inside */
+/* ===== the felt — lamp pool, kasavu weave, rolled edge (R5) ===== */
 .trick-area {
   position: relative; flex: 1; min-height: 250px;
   border-radius: var(--radius-lg);
-  background: radial-gradient(80% 70% at 50% 45%, rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.08));
+  background:
+    radial-gradient(90% 75% at 50% 42%, rgba(0, 0, 0, 0) 55%, rgba(4, 26, 19, 0.55) 100%), /* vignette */
+    repeating-linear-gradient(48deg,  rgba(246, 241, 227, 0.016) 0 1px, transparent 1px 4px), /* weave warp */
+    repeating-linear-gradient(-48deg, rgba(6, 42, 31, 0.05) 0 1px, transparent 1px 4px),      /* weave weft */
+    radial-gradient(120% 100% at 50% 36%, var(--felt-hi) 0%, var(--felt) 52%, #083527 100%);  /* lamp pool */
   border: 1px solid var(--kasavu-line);
-  box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.15), inset 0 0 0 4px rgba(246, 241, 227, 0.14);
+  box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.18), inset 0 0 0 4px rgba(246, 241, 227, 0.13), /* kasavu hem */
+              inset 0 2px 24px rgba(0, 0, 0, 0.28),                                            /* rolled edge */
+              var(--elev-2);                                                    /* lifts felt off the chrome */
+}
+/* inlaid center ring — where tricks land */
+.trick-area::before {
+  content: ''; position: absolute; left: 50%; top: 50%; z-index: 0;
+  width: min(58%, 240px); aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: 50%; border: 1.5px solid rgba(201, 162, 39, 0.20);
+  box-shadow: inset 0 0 0 1px rgba(4, 26, 19, 0.35), 0 0 0 1px rgba(4, 26, 19, 0.35);
+  pointer-events: none;
 }
 .trick-card { position: absolute; }
 .trick-card.pos-bottom { bottom: 14px; left: 50%; transform: translateX(-50%); }
@@ -453,11 +467,11 @@ h1, h2 { margin: 0.2em 0; }
 /* ===== cards — kasavu cream with top-edge catchlight ===== */
 .card {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 52px; height: 74px; border-radius: var(--radius-sm);
+  width: var(--card-w); height: var(--card-h); border-radius: var(--radius-sm);
   background: linear-gradient(170deg, #faf6ea, var(--paper) 55%, #efe8d4);
   border: 1px solid #c9c0a4;
   box-shadow: var(--edge-hi), var(--elev-1);
-  font-weight: 700; font-size: 1rem;
+  font-weight: 700; font-size: calc(var(--card-w) * 0.31);
   position: relative;
 }
 .card.red { color: var(--card-red); }
@@ -466,11 +480,27 @@ h1, h2 { margin: 0.2em 0; }
 /* corner indices from data-rank/data-suit — pseudo content, invisible to getByText */
 .card-face::before, .card-face::after {
   content: attr(data-rank) '\a' attr(data-suit);
-  white-space: pre; position: absolute; line-height: 1.05;
-  font-size: 0.62rem; font-weight: 800; letter-spacing: -0.02em; text-align: center;
+  white-space: pre; position: absolute; line-height: 1.02;
+  font-size: calc(var(--card-w) * 0.155); font-weight: var(--fw-black);
+  letter-spacing: -0.02em; text-align: center;
 }
-.card-face::before { top: 3px; left: 4px; }
-.card-face::after { bottom: 3px; right: 4px; transform: rotate(180deg); }
+.card-face::before { top: 4px; left: 5px; }
+.card-face::after { bottom: 4px; right: 5px; transform: rotate(180deg); }
+/* R5 center art: watermark behind, label above; courts add the zari frame.
+   currentColor gives two-reds by construction (.card.red = --card-red on cream). */
+.card-art {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 60%; pointer-events: none;
+}
+.card-face[data-rank='A'] .card-art { width: 72%; }
+.card-art .watermark { opacity: 0.14; }
+.card-face.court .card-art .watermark { opacity: 0.12; }
+.card-art .motif { opacity: 1; transform: translateY(-4px) scale(0.5); transform-origin: 12px 12px; }
+.court-frame {
+  position: absolute; inset: 5px; pointer-events: none;
+  border: 1.5px solid rgba(201, 162, 39, 0.5); border-radius: 3px;
+}
+.card-label { position: relative; z-index: 1; }
 /* the kasavu weave: cream cloth, double zari border, central thani diamond */
 .card-back {
   background:
@@ -602,6 +632,11 @@ h1, h2 { margin: 0.2em 0; }
    change cascade priority, only specificity/order do. */
 .tutorial-stage .screen.table-screen.table-grid {
   height: unset; min-height: unset; max-height: none; overflow: visible;
+}
+
+/* >=900px: bigger cards on the wider felt (direction §3.3) */
+@media (min-width: 900px) {
+  :root { --card-w: 66px; --card-h: 93px; --hand-h: 106px; }
 }
 
 /* ===== reduced motion — blanket kill; the reveal keeps a static glow ===== */
