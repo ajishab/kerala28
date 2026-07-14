@@ -130,6 +130,24 @@ describe('guest path', () => {
     expect((await p.upgrade.withEmail('a@b.c', 'password1')).ok).toBe(false);
     expect((await p.upgrade.setHandle('X')).ok).toBe(false);
   });
+
+  it('getToken awaits an in-flight rename → a table created right after Play uses the NEW name', async () => {
+    // The Home bug: NameBox.save() fires rename() on blur, then the Play click
+    // reads the token to create the table. Without the barrier, getToken() reads
+    // the still-old stored record and the seat is snapshotted under Guest-XXXX.
+    const storage = memStorage();
+    const { fn } = guestFetch([
+      { status: 200, body: { token: 'old.sig', playerId: 'id1', handle: 'Guest-AAAA' } },
+      { status: 200, body: { token: 'new.sig', playerId: 'id1', handle: 'Alice' } },
+    ]);
+    const p = createTokenProvider(GUEST_CFG, { fetchFn: fn, storage });
+    expect(await p.getToken()).toBe('old.sig'); // fresh guest minted, default handle
+
+    const renaming = p.rename('Alice'); // NOT awaited — mirrors the blur→click gesture
+    const tokenForCreate = await p.getToken(); // the Play click's createTable
+    expect(tokenForCreate).toBe('new.sig'); // barrier waited for the rename to land
+    await renaming;
+  });
 });
 
 function fakeSupabase(opts?: { startSignedIn?: boolean }) {
@@ -270,5 +288,29 @@ describe('supabase path', () => {
     expect(p.signIn.available).toBe(false);
     expect((await p.signIn.withEmail('a@b.com', 'x')).ok).toBe(false);
     await expect(p.signOut()).resolves.toBeUndefined();
+  });
+
+  it('getToken awaits an in-flight rename → the refreshed token (with the handle claim) is used', async () => {
+    // Supabase mirror of the Home bug: rename() does updateUser + refreshSession
+    // (two hops); the Play click's getToken() must return the POST-refresh token,
+    // not the pre-rename anonymous session.
+    const { client } = fakeSupabase({ startSignedIn: true }); // session jwt.a.1
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => client });
+    expect(await p.getToken()).toBe('jwt.a.1');
+
+    const renaming = p.rename('NewName'); // NOT awaited — the blur→click gesture
+    const tokenForCreate = await p.getToken(); // createTable reads the token
+    expect(tokenForCreate).toBe('jwt.r.1'); // barrier waited for refreshSession; pre-fix returns jwt.a.1
+    await renaming;
+  });
+
+  it('a failed rename does not wedge getToken (it falls through with the current token)', async () => {
+    const withSession = fakeSupabase({ startSignedIn: true });
+    // make updateUser reject so the rename promise settles as a failure
+    withSession.client.auth.updateUser = async () => ({ error: { message: 'boom' } });
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => withSession.client });
+    const renaming = p.rename('NewName');
+    await expect(p.getToken()).resolves.toBe('jwt.a.1'); // barrier swallows the failure, current token returned
+    await renaming;
   });
 });

@@ -123,10 +123,46 @@ const defaultLoadSupabase = async (url: string, key: string): Promise<SupabaseLi
 };
 
 export function createTokenProvider(cfg: AppConfig, deps: AuthDeps = {}): TokenProvider {
-  if (hasSupabase(cfg)) {
-    return supabaseProvider(cfg, deps.loadSupabase ?? defaultLoadSupabase);
-  }
-  return guestProvider(cfg, deps.fetchFn ?? fetch, deps.storage ?? localStorage);
+  const base = hasSupabase(cfg)
+    ? supabaseProvider(cfg, deps.loadSupabase ?? defaultLoadSupabase)
+    : guestProvider(cfg, deps.fetchFn ?? fetch, deps.storage ?? localStorage);
+  return withRenameBarrier(base);
+}
+
+/** Close the rename→create race. NameBox saves the typed name on blur — which,
+ *  in the same click gesture, precedes the Play/Join/queue handler that calls
+ *  getToken() to create or join a seat. A seat's handle is snapshotted from that
+ *  token at join and never re-read, so if getToken() returns before the rename
+ *  lands (Supabase: updateUser + refreshSession; guest: the re-signed token),
+ *  the seat is stuck under the old Guest-XXXX name. rename()/setHandle() register
+ *  the in-flight write synchronously; getToken() awaits it first. A rename that
+ *  fails must not wedge auth — getToken() falls through with the current token. */
+function withRenameBarrier(base: TokenProvider): TokenProvider {
+  let pending: Promise<unknown> | null = null;
+  const track = <T>(p: Promise<T>): Promise<T> => {
+    pending = p;
+    void Promise.resolve(p)
+      .catch(() => undefined)
+      .finally(() => {
+        if (pending === p) pending = null;
+      });
+    return p;
+  };
+  return {
+    ...base,
+    async getToken() {
+      if (pending !== null) {
+        try {
+          await pending;
+        } catch {
+          // rename failed (user saw the notice); create/join proceeds with the current token
+        }
+      }
+      return base.getToken();
+    },
+    rename: (handle) => track(base.rename(handle)),
+    upgrade: { ...base.upgrade, setHandle: (handle) => track(base.upgrade.setHandle(handle)) },
+  };
 }
 
 function guestProvider(cfg: AppConfig, fetchFn: typeof fetch, storage: StorageLike): TokenProvider {
