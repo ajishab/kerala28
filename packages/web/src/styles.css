@@ -101,8 +101,9 @@ input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
 /* ===== layout ===== */
 .screen {
-  max-width: 480px; margin: 0 auto; min-height: 100vh;
-  padding: 12px 12px calc(16px + env(safe-area-inset-bottom));
+  max-width: 480px; margin: 0 auto;
+  min-height: 100vh; min-height: 100dvh;   /* fallback pair: old engines take 100vh */
+  padding: calc(12px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom));
   display: flex; flex-direction: column; gap: 12px;
 }
 .brand { font-size: 2rem; letter-spacing: 0.04em; margin: 0; color: var(--text-hi); font-weight: 800; }
@@ -190,6 +191,27 @@ h1, h2 { margin: 0.2em 0; }
 
 /* ===== table screen ===== */
 .table-screen { gap: 6px; }
+/* R1 hard contract: the PLAYING table root is exactly one screen tall and the
+   page NEVER scrolls — every scroll lives inside a region (.hand-fan x,
+   panel tabpanels y). Waiting/join-gate roots (no .table-grid) keep the
+   min-height behavior above. */
+.table-screen.table-grid {
+  height: 100vh; height: 100dvh;
+  overflow: hidden;
+  padding: calc(6px + env(safe-area-inset-top)) 8px calc(6px + env(safe-area-inset-bottom));
+}
+/* the felt region is the positioning context for phase surfaces */
+.felt-zone { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 180px; }
+.felt-zone > .table-mid { flex: 1; min-height: 0; }
+/* phase surfaces leave the flow: zero height cost against the R1 budget */
+.felt-zone .sheet { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 6; }
+.felt-zone .call-trump { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 5; }
+.felt-zone .hint {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 5;
+  margin: 0; white-space: nowrap;
+  background: var(--well); border: 1px solid var(--kasavu-line);
+  border-radius: var(--radius-pill); padding: 8px 14px;
+}
 .table-top, .table-bottom { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .table-mid { display: grid; grid-template-columns: 72px 1fr 72px; align-items: center; flex: 1; min-height: 180px; }
 .table-side { display: flex; justify-content: center; }
@@ -356,7 +378,7 @@ h1, h2 { margin: 0.2em 0; }
 .tool-btn[aria-pressed='true'] { color: var(--accent-ink); background: var(--glow); border-color: var(--brass); }
 
 /* the game column: mobile-first single column, unchanged visual order */
-.game-col { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
+.game-col { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; position: relative; }
 
 /* ===== the app's first width breakpoint: table gets a two-column layout;
    the game column keeps its mobile-first width, history docks right ===== */
@@ -365,8 +387,9 @@ h1, h2 { margin: 0.2em 0; }
     max-width: 812px;                                  /* 480 game + 12 gap + 320 panel */
     display: grid; grid-template-columns: minmax(0, 480px) 320px;
     column-gap: 12px; align-items: start;
+    height: 100vh; height: 100dvh; overflow: hidden;
   }
-  .table-grid .game-col { min-height: calc(100vh - 28px); }  /* felt keeps full height, as today */
+  .table-grid .game-col { height: calc(100vh - 24px); height: calc(100dvh - 24px); min-height: 0; }
   .table-grid .history-panel {
     position: sticky; top: 12px;
     max-height: calc(100vh - 24px);                    /* internal scroll, never the page */
@@ -489,7 +512,7 @@ h1, h2 { margin: 0.2em 0; }
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 25;
   background: var(--danger); color: white; text-align: center; padding: 8px;
 }
-.toasts { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); z-index: 18; display: flex; flex-direction: column; gap: 6px; }
+.toasts { position: fixed; top: calc(env(safe-area-inset-top) + 56px); bottom: auto; left: 50%; transform: translateX(-50%); z-index: 18; display: flex; flex-direction: column; gap: 6px; }
 .toast {
   background: var(--chrome-2); border: 1px solid var(--chrome-line-strong);
   border-radius: var(--radius); padding: 8px 14px; white-space: nowrap;
@@ -512,7 +535,14 @@ h1, h2 { margin: 0.2em 0; }
 .how-caption { color: var(--paper-dim); min-height: 3em; }
 .how-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; }
 .tutorial-stage { border: 1px dashed var(--chrome-line-strong); border-radius: var(--radius); overflow: hidden; }
-.tutorial-stage .screen { min-height: unset; }
+.tutorial-stage .screen { min-height: unset; height: unset; }
+/* The HowToPlay embed must never inherit the fixed table height (Architecture
+   §layout). 0,4,0 specificity so it beats the 0,3,0 `.screen.table-screen.table-grid`
+   hard-height rule inside the ≥900px media block too — media queries don't
+   change cascade priority, only specificity/order do. */
+.tutorial-stage .screen.table-screen.table-grid {
+  height: unset; min-height: unset; max-height: none; overflow: visible;
+}
 
 /* ===== reduced motion — blanket kill; the reveal keeps a static glow ===== */
 @media (prefers-reduced-motion: reduce) {

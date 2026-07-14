@@ -374,6 +374,7 @@ export function TableView(props: TableViewProps) {
     <main class="screen table-screen table-grid">
       <div class="game-col">
         <div class="table-top">{badge('top')}</div>
+      <div class="felt-zone">
         <div class="table-mid">
           <div class="table-side">{badge('left')}</div>
           <TrickArea
@@ -386,32 +387,6 @@ export function TableView(props: TableViewProps) {
           />
           <div class="table-side">{badge('right')}</div>
         </div>
-        <div class="table-info">
-          <TrumpBox view={view} justRevealed={state.cues.some((c) => c.event.type === 'trump_revealed')} />
-          <StatusStrip view={view} seats={seats} />
-        </div>
-        <div class="table-tools">
-          <button
-            class="tool-btn"
-            data-testid="sound-toggle"
-            aria-pressed={props.soundOn ? 'true' : 'false'}
-            onClick={props.onToggleSound}
-          >
-            {props.soundOn ? 'Sound on' : 'Sound off'}
-          </button>
-          {view.winner === null && (
-            <button
-              class="tool-btn"
-              data-testid="leave-game"
-              onClick={() => {
-                setLeaveError(null);
-                setConfirmLeave(true);
-              }}
-            >
-              Leave game
-            </button>
-          )}
-        </div>
         {view.phase === 'bidding' && <BidSheet legal={state.legal} highBid={view.highBid} onMove={onMove} />}
         {view.phase === 'trump_selection' && <TrumpPicker legal={state.legal} onMove={onMove} />}
         {view.phase === 'playing' && <CallTrumpButton legal={state.legal} onMove={onMove} />}
@@ -420,7 +395,34 @@ export function TableView(props: TableViewProps) {
             You called — you must play a trump card.
           </p>
         )}
-        <TurnTimer anchor={state.turnAnchor} now={now} />
+      </div>
+      <div class="table-info">
+        <TrumpBox view={view} justRevealed={state.cues.some((c) => c.event.type === 'trump_revealed')} />
+        <StatusStrip view={view} seats={seats} />
+      </div>
+      <div class="table-tools">
+        <button
+          class="tool-btn"
+          data-testid="sound-toggle"
+          aria-pressed={props.soundOn ? 'true' : 'false'}
+          onClick={props.onToggleSound}
+        >
+          {props.soundOn ? 'Sound on' : 'Sound off'}
+        </button>
+        {view.winner === null && (
+          <button
+            class="tool-btn"
+            data-testid="leave-game"
+            onClick={() => {
+              setLeaveError(null);
+              setConfirmLeave(true);
+            }}
+          >
+            Leave game
+          </button>
+        )}
+      </div>
+      <TurnTimer anchor={state.turnAnchor} now={now} />
         <div class="table-bottom">
           {badge('bottom')}
           <HandFan

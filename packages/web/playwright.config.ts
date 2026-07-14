@@ -41,6 +41,15 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true },
       testMatch: /mobile\.spec\.ts/,
     },
+    {
+      // The spec's R1 phone baseline (388×745). Same spec file runs at both
+      // phone sizes; Playwright viewports are fixed, so this can only catch
+      // content overflow / below-the-fold layout, never the vh-vs-dvh
+      // distinction itself (verified by CSS grep + live iPhone check).
+      name: 'mobile-388x745',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 388, height: 745 }, hasTouch: true, isMobile: true },
+      testMatch: /mobile\.spec\.ts/,
+    },
   ],
   webServer: process.env.K28_E2E_BASE_URL
     ? undefined
