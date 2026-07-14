@@ -307,6 +307,26 @@ h1, h2 { margin: 0.2em 0; }
 .trick-context .lead-suit.red { color: var(--card-red-lift); }  /* two-reds rule: dark substrate */
 .trick-context .lead-suit.black { color: var(--paper); }
 
+/* ===== replay (R4): exactly ONE thing animates on a step — the layer
+   cross-fades in --dur-tap, opacity only. Entrance/sweep animations are
+   dead inside replay; CALL TRUMP never renders here (phase surfaces are
+   TableView-level). Reduced-motion blanket kill covers the fade. ===== */
+.replay-layer { position: absolute; inset: 0; animation: replay-fade var(--dur-tap) var(--ease-out) both; }
+@keyframes replay-fade { from { opacity: 0; } }
+.trick-area[data-replay] .trick-card .card { animation: none; }
+.trick-context.replay-chip { text-transform: none; letter-spacing: 0; gap: 8px; }
+.trick-context.replay-chip .replay-hint { color: var(--glow); }
+.replay-bar {
+  position: sticky; bottom: 0; display: flex; gap: 6px; align-items: center;
+  margin: 8px -12px -8px; padding: 4px 12px;
+  background: var(--chrome-2); border-top: 1px solid var(--chrome-line);
+}
+.replay-bar .replay-live { margin-left: auto; min-height: 44px; padding: 6px 14px; }
+[data-testid='history-current'] .history-trick[aria-current='true'],
+.tabpanel .history-trick[aria-current='true'] {
+  background: var(--chrome-3); box-shadow: inset 2px 0 0 var(--kasavu);
+}
+
 /* trick hold: zari ring on the winner (static shadow), the rest dim */
 .trick-card.won .card { box-shadow: var(--edge-hi), var(--ring-win); z-index: 1; }
 .trick-card.spent .card { opacity: 0.55; transition: opacity var(--dur-move) var(--ease-out); }
@@ -585,10 +605,13 @@ h1, h2 { margin: 0.2em 0; }
 @media (max-width: 899px) and (max-height: 759px) {
   .side-panel[data-expanded='0'] .tabpanel { display: none; }
   /* expanded dock must fit the same one-screen budget on short phones:
-     44 strip + 136 tabpanel = 180 → at 375×667 the game column keeps
-     667−12−6−180 = 469px ≥ its 466px shrink-pinned minimum (blocker fix —
-     at 160px the hand fan painted over the tab strip) */
-  .side-panel[data-expanded='1'] .tabpanel { max-height: 136px; }
+     44 strip + 118 tabpanel + 3 chrome borders = 165 → at 375×667 the game
+     column keeps 667−12−6−165 = 484px ≥ its shrink-pinned minimum (blocker
+     fix — at 160px the hand fan painted over the tab strip). Task 7: the
+     sticky replay-bar (~53px) is a permanent LAST child of this tabpanel, so
+     its content now reliably reaches the cap; the cap is trimmed from 136 to
+     keep the docked panel within the same budget with the bar present. */
+  .side-panel[data-expanded='1'] .tabpanel { max-height: 118px; }
 }
 @media (min-width: 900px), (min-height: 760px) {
   .panel-toggle { display: none; }

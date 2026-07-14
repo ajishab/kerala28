@@ -1,5 +1,6 @@
 import type { CardId, GameEvent, HandResult, Move, Seat, SeatView } from '@kerala28/engine';
 import { PROTOCOL_VERSION, type EmoteKind, type SeatInfo, type ServerMsg } from './protocol';
+import { replayStep, type ReplayAction } from './replay';
 
 /** The correctness core: one pure reducer. Laws L1–L6 (see tests) keep every
  *  realtime failure mode — zombie sockets, missed frames, rejected moves,
@@ -77,6 +78,12 @@ export interface TableUiState {
   trickPlays: { seat: Seat; card: CardId }[];
   lastTrick: TrickRecord | null;
   history: { hands: HandRecord[]; tricks: TrickRecord[] };
+  /** R4 replay selection: index into replayList(history) or null = live.
+   *  Pure presentation — never delays or mutates snapshot application.
+   *  Cleared by ANY events frame (so a stale index across a history
+   *  mutation is unrepresentable), by any state resync, and locked out
+   *  while `legal` offers a move (your-turn rule). */
+  replay: number | null;
   /** Successor table announced by the server's rematch broadcast; Table
    *  navigates when this becomes non-null. */
   rematchTableId: string | null;
@@ -102,6 +109,7 @@ export const initialTableState: TableUiState = {
   trickPlays: [],
   lastTrick: null,
   history: { hands: [], tricks: [] },
+  replay: null,
   rematchTableId: null,
   rematchUnavailable: false,
   toasts: [],
@@ -116,6 +124,7 @@ export type TableInput =
   | { kind: 'moveSent'; move: Move }
   | { kind: 'cueDone'; id: number }
   | { kind: 'emoteDone'; id: number }
+  | { kind: 'replay'; action: ReplayAction }
   | { kind: 'toastExpired'; id: number };
 
 export function reduceTable(s: TableUiState, input: TableInput): TableUiState {
@@ -158,6 +167,12 @@ export function reduceTable(s: TableUiState, input: TableInput): TableUiState {
       return { ...s, cues: s.cues.filter((c) => c.id !== input.id) };
     case 'emoteDone':
       return { ...s, emotes: s.emotes.filter((e) => e.id !== input.id) };
+    case 'replay': {
+      if (s.legal.length > 0) return s.replay === null ? s : { ...s, replay: null }; // your-turn lockout
+      const len = s.history.hands.reduce((n, h) => n + h.tricks.length, 0) + s.history.tricks.length;
+      const replay = replayStep(len, s.replay, input.action);
+      return replay === s.replay ? s : { ...s, replay };
+    }
     case 'toastExpired':
       return { ...s, toasts: s.toasts.filter((t) => t.id !== input.id) };
   }
@@ -174,6 +189,7 @@ function applyMsg(s: TableUiState, msg: ServerMsg, at: number): TableUiState {
         seats: msg.seats,
         legal: msg.legal, // L2: replaced wholesale
         pending: null, // L4
+        replay: null,
         turnAnchor: nextAnchor(s, msg.view, at),
         trickPlays: msg.view.trick.map((p) => ({ seat: p.seat, card: p.card })),
       };
@@ -222,6 +238,7 @@ function applyMsg(s: TableUiState, msg: ServerMsg, at: number): TableUiState {
         pending: null,
         cues,
         nextId,
+        replay: msg.events.length > 0 ? null : s.replay,
         turnAnchor: nextAnchor(s, msg.view, at),
         trickPlays,
         lastTrick,

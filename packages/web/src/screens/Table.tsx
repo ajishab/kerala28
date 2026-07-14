@@ -9,6 +9,7 @@ import { clearSession, loadSession, saveSession } from '../session';
 import type { GameSocket, SocketStatus } from '../socket';
 import { createStore, useStore } from '../store';
 import { initialTableState, reduceTable, type TableInput, type TableUiState } from '../tableStore';
+import { replayList, type ReplayAction } from '../replay';
 import { seatAt, type TablePos } from '../seats';
 import { defaultSoundPlayer, soundForEvent, type SoundPlayer } from '../sound';
 import { gateStore, maybeReloadForSkew } from '../sw-register';
@@ -280,6 +281,7 @@ export function Table(props: TableProps) {
       now={props.now}
       soundOn={soundOn}
       onToggleSound={toggleSound}
+      onReplay={(action) => dispatch({ kind: 'replay', action })}
     />
   );
 }
@@ -306,6 +308,7 @@ export interface TableViewProps {
   now?: () => number;
   soundOn: boolean;
   onToggleSound(): void;
+  onReplay?(action: ReplayAction): void;
 }
 
 export function TableView(props: TableViewProps) {
@@ -372,6 +375,8 @@ export function TableView(props: TableViewProps) {
     );
   };
   const selfInfo = seats?.find((s) => s.seat === self) ?? null;
+  const replayEntries = replayList(state.history, view.handNumber);
+  const replaySel = state.replay === null ? null : (replayEntries[state.replay] ?? null);
 
   return (
     <main class="screen table-screen table-grid">
@@ -388,6 +393,8 @@ export function TableView(props: TableViewProps) {
             seats={seats}
             leader={view.phase === 'playing' ? view.trickLeader : null}
             onCueDone={onCueDone}
+            replay={replaySel === null ? null : { trick: replaySel.trick, label: `Trick ${replaySel.index} — Hand ${replaySel.hand}` }}
+            onExitReplay={() => props.onReplay?.('live')}
           >
             {plate('top')}
             {plate('left')}
@@ -429,7 +436,7 @@ export function TableView(props: TableViewProps) {
           onPlay={(card) => onMove({ type: 'PLAY', seat: self, card })}
         />
       </div>
-      <SidePanel code={code} hands={state.history.hands} currentTricks={state.history.tricks} view={view} seats={seats} />
+      <SidePanel code={code} hands={state.history.hands} currentTricks={state.history.tricks} view={view} seats={seats} replay={state.replay} onReplay={props.onReplay} />
       <Toasts toasts={state.toasts} onExpire={onToastExpire} />
       {view.winner === null && (
         <HandResult

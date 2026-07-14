@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { cardLabel, SUIT_COLOR, SUIT_GLYPH } from '../cards';
 import type { SeatInfo } from '../protocol';
 import { posFor } from '../seats';
-import type { Cue } from '../tableStore';
+import type { Cue, TrickRecord } from '../tableStore';
 import { Card } from './Card';
 
 /** Table-moment pacing constants — the single home for these numbers.
@@ -74,6 +74,15 @@ export interface TrickAreaProps {
   /** On-felt overlays owned by the parent (seat nameplates). Rendered inside
    *  .trick-area; purely decorative for this component. */
   children?: ComponentChildren;
+  /** R4: when set, the felt paints this recorded trick as a frozen "held"
+   *  look. Pure render-seam override — the cue queue, hold timers, and the
+   *  revealed counter keep running untouched underneath, so exiting replay
+   *  lands on the correct live paint. Absent ⇒ byte-identical behavior
+   *  (trick-pacing pins it). */
+  replay?: { trick: TrickRecord; label: string } | null;
+  /** Felt tap while replaying (and nothing else) calls this instead of
+   *  skipping cues. */
+  onExitReplay?(): void;
 }
 
 /** State is already final (snapshot); cues only drive transient presentation.
@@ -85,7 +94,7 @@ export interface TrickAreaProps {
  *  attaches to THAT cue at creation time — never from a scalar "last trick"
  *  field, which a later trick_won could overwrite while this cue is still
  *  queued (bot bursts can queue several trick_won cues back to back). */
-export function TrickArea({ self, trick, cues, seats, leader = null, onCueDone, children }: TrickAreaProps) {
+export function TrickArea({ self, trick, cues, seats, leader = null, onCueDone, children, replay = null, onExitReplay }: TrickAreaProps) {
   const current = cues[0] ?? null;
   const [sweeping, setSweeping] = useState(false);
   const held =
@@ -165,7 +174,8 @@ export function TrickArea({ self, trick, cues, seats, leader = null, onCueDone, 
     s === self ? 'You' : (seats?.find((x) => x.seat === s)?.handle ?? `Seat ${s}`);
   const reveal =
     current !== null && current.event.type === 'trump_revealed' && !current.event.auto ? current.event : null;
-  const plays = held !== null ? held.plays : trick.slice(0, revealed);
+  const plays = replay !== null ? replay.trick.plays : held !== null ? held.plays : trick.slice(0, revealed);
+  const ringWinner = replay !== null ? replay.trick.winner : held !== null ? held.winner : null;
   const banner =
     current !== null && current.event.type !== 'hand_scored' && reveal === null
       ? cueText(current.event, seats)
@@ -173,8 +183,13 @@ export function TrickArea({ self, trick, cues, seats, leader = null, onCueDone, 
   return (
     <div
       class="trick-area"
-      data-sweep={held !== null && sweeping ? posFor(self, held.winner) : undefined}
+      data-replay={replay !== null ? '1' : undefined}
+      data-sweep={replay === null && held !== null && sweeping ? posFor(self, held.winner) : undefined}
       onClick={() => {
+        if (replay !== null) {
+          onExitReplay?.(); // browsing: the tap means "back to live", never a cue skip
+          return;
+        }
         if (current !== null && current.event.type !== 'hand_scored') {
           onCueDone(current.id); // skip the hold/banner…
           return;
@@ -185,37 +200,57 @@ export function TrickArea({ self, trick, cues, seats, leader = null, onCueDone, 
         }
       }}
     >
-      {plays.map((p) => (
-        <div
-          key={`${p.seat}-${p.card}`}
-          class={`trick-card pos-${posFor(self, p.seat)}${
-            held === null ? '' : p.seat === held.winner ? ' won' : ' spent'
-          }`}
-        >
-          <Card card={p.card} />
+      {(replay !== null
+        ? [
+            <div class="replay-layer" key={replay.label}>
+              {plays.map((p) => (
+                <div
+                  key={`${p.seat}-${p.card}`}
+                  class={`trick-card pos-${posFor(self, p.seat)}${p.seat === ringWinner ? ' won' : ' spent'}`}
+                >
+                  <Card card={p.card} />
+                </div>
+              ))}
+            </div>,
+          ]
+        : plays.map((p) => (
+            <div
+              key={`${p.seat}-${p.card}`}
+              class={`trick-card pos-${posFor(self, p.seat)}${
+                ringWinner === null ? '' : p.seat === ringWinner ? ' won' : ' spent'
+              }`}
+            >
+              <Card card={p.card} />
+            </div>
+          )))}
+      {replay !== null ? (
+        <div class="trick-context replay-chip" data-testid="trick-context" role="status">
+          <span>Replay · {replay.label}</span>
+          <span class="replay-hint">Live ↗</span>
         </div>
-      ))}
-      {(plays.length > 0 || leader !== null) && (
-        <div class="trick-context" data-testid="trick-context">
-          {plays.length > 0 ? (
-            <>
-              <span>{nameOf(plays[0]!.seat)} led</span>
-              <span class={`lead-suit ${SUIT_COLOR[suitOf(plays[0]!.card)]}`}>
-                {SUIT_GLYPH[suitOf(plays[0]!.card)]}
-              </span>
-            </>
-          ) : (
-            <span>{leader === self ? 'You lead' : `${nameOf(leader!)} leads`}</span>
-          )}
-        </div>
+      ) : (
+        (plays.length > 0 || leader !== null) && (
+          <div class="trick-context" data-testid="trick-context">
+            {plays.length > 0 ? (
+              <>
+                <span>{nameOf(plays[0]!.seat)} led</span>
+                <span class={`lead-suit ${SUIT_COLOR[suitOf(plays[0]!.card)]}`}>
+                  {SUIT_GLYPH[suitOf(plays[0]!.card)]}
+                </span>
+              </>
+            ) : (
+              <span>{leader === self ? 'You lead' : `${nameOf(leader!)} leads`}</span>
+            )}
+          </div>
+        )
       )}
-      {reveal !== null && (
+      {replay === null && reveal !== null && (
         <div class="trump-reveal" role="status" data-testid="trump-reveal">
           <span class={`glyph ${SUIT_COLOR[suitOf(reveal.card)]}`}>{cardLabel(reveal.card)}</span>
           <span class="caller">{nameOf(reveal.by)} calls trump</span>
         </div>
       )}
-      {banner !== null && (
+      {replay === null && banner !== null && (
         <div class="cue-banner" role="status">
           {banner}
         </div>

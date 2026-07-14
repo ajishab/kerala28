@@ -2,6 +2,7 @@ import { suitOf, teamOf, type Seat, type SeatView } from '@kerala28/engine';
 import { useRef, useState } from 'preact/hooks';
 import { cardLabel, SUIT_COLOR } from '../cards';
 import type { SeatInfo } from '../protocol';
+import { type ReplayAction } from '../replay';
 import type { HandRecord, TrickRecord } from '../tableStore';
 import { Avatar } from './Avatar';
 
@@ -15,6 +16,9 @@ export interface SidePanelProps {
   currentTricks: TrickRecord[];
   view: SeatView;
   seats: SeatInfo[] | null;
+  /** R4 selection (index into replayList) or null = live. */
+  replay?: number | null;
+  onReplay?(action: ReplayAction): void;
 }
 
 const seatChip = (s: SeatInfo): string | null =>
@@ -38,7 +42,7 @@ const seatChip = (s: SeatInfo): string | null =>
  *  see content), driven by data-expanded from the chevron. Tabs follow the
  *  WAI-ARIA pattern: roving tabindex, arrow/Home/End, automatic activation,
  *  selection never color-only (zari underline + weight + aria-selected). */
-export function SidePanel({ code, hands, currentTricks, view, seats }: SidePanelProps) {
+export function SidePanel({ code, hands, currentTricks, view, seats, replay = null, onReplay }: SidePanelProps) {
   const [tab, setTab] = useState<PanelTab>('moves');
   const [expanded, setExpanded] = useState(false);
   const movesRef = useRef<HTMLButtonElement>(null);
@@ -64,8 +68,16 @@ export function SidePanel({ code, hands, currentTricks, view, seats }: SidePanel
     s === view.seat ? 'You' : (seats?.find((x) => x.seat === s)?.handle ?? `Seat ${s}`);
   const infoFor = (s: Seat): SeatInfo | null => seats?.find((x) => x.seat === s) ?? null;
 
-  const trickRow = (t: TrickRecord, index: number) => (
-    <div class="history-trick" key={`${index}-${t.plays.map((p) => p.card).join('-')}`}>
+  const len = hands.reduce((n, h) => n + h.tricks.length, 0) + currentTricks.length;
+  const handStart = (hi: number): number => hands.slice(0, hi).reduce((n, h) => n + h.tricks.length, 0);
+  const currentStart = len - currentTricks.length;
+
+  const trickRow = (t: TrickRecord, index: number, flat: number) => (
+    <div
+      class="history-trick"
+      key={`${flat}-${t.plays.map((p) => p.card).join('-')}`}
+      aria-current={replay === flat ? 'true' : undefined}
+    >
       <span class="trick-idx">{index + 1}</span>
       {t.plays.map((p) => (
         <span key={`${p.seat}-${p.card}`} class={`mini-card ${SUIT_COLOR[suitOf(p.card)]}`} title={nameOf(p.seat)}>
@@ -123,10 +135,11 @@ export function SidePanel({ code, hands, currentTricks, view, seats }: SidePanel
             <div class="history-row">
               <span>This hand — tricks so far</span>
             </div>
-            {[...currentTricks].map(trickRow).reverse()}
+            {[...currentTricks].map((t, i) => trickRow(t, i, currentStart + i)).reverse()}
           </section>
         )}
-        {[...hands].reverse().map((h) => {
+        {[...hands].reverse().map((h, ri) => {
+          const hi = hands.length - 1 - ri; // chronological index into `hands` — ri is newest-first
           const r = h.result;
           const signed = `${r.delta >= 0 ? '+' : ''}${r.delta}`;
           const bidder = infoFor(r.bidder);
@@ -140,10 +153,53 @@ export function SidePanel({ code, hands, currentTricks, view, seats }: SidePanel
                 {r.cot && !r.made && <span class="seat-chip">doubled</span>}
                 <span class={`delta ${r.delta >= 0 ? 'pos' : 'neg'}`}>{signed}</span>
               </div>
-              {h.tricks.map(trickRow)}
+              {h.tricks.map((t, i) => trickRow(t, i, handStart(hi) + i))}
             </section>
           );
         })}
+        <div class="replay-bar">
+          <button
+            class="tool-btn icon"
+            data-testid="replay-first"
+            aria-label="First trick"
+            disabled={len === 0 || replay === 0}
+            onClick={() => onReplay?.('first')}
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14l-9-7z" /></svg>
+          </button>
+          <button
+            class="tool-btn icon"
+            data-testid="replay-prev"
+            aria-label="Previous trick"
+            disabled={len === 0 || replay === 0}
+            onClick={() => onReplay?.('prev')}
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M17 5v14l-9-7z" /></svg>
+          </button>
+          <button
+            class="tool-btn icon"
+            data-testid="replay-next"
+            aria-label="Next trick"
+            disabled={replay === null}
+            onClick={() => onReplay?.('next')}
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M7 5v14l9-7z" /></svg>
+          </button>
+          <button
+            class="tool-btn icon"
+            data-testid="replay-last"
+            aria-label="Last trick"
+            disabled={len === 0 || replay === len - 1}
+            onClick={() => onReplay?.('last')}
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l9-7z" /></svg>
+          </button>
+          {replay !== null && (
+            <button class="btn primary replay-live" data-testid="replay-live" onClick={() => onReplay?.('live')}>
+              Live
+            </button>
+          )}
+        </div>
       </div>
       <div role="tabpanel" id="tabpanel-info" aria-labelledby="tab-info" tabIndex={0} hidden={tab !== 'info'} class="tabpanel">
         <dl class="info-rows">
