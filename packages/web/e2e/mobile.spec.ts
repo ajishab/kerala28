@@ -47,6 +47,19 @@ test('375x667: no horizontal scroll and comfortable tap targets on Home and at t
   // Always-open history: docked in-flow below the table UI — present at
   // 375x667 without any toggle, and it must not widen the page.
   await expect(page.getByTestId('history-panel')).toBeVisible();
+  // R3: the docked panel's tab strip is part of the one-screen budget
+  await expect(page.getByTestId('panel-tab-moves')).toBeVisible();
+  expect(await insideViewport(page, '[role="tablist"]')).toBe(true);
+  // R1×R3: EXPANDING the dock stays inside the budget too — no page scroll,
+  // and the hand fan never paints over the tab strip (its card buttons would
+  // intercept taps on the tabs' upper edge).
+  await page.getByTestId('panel-toggle').click();
+  expect(await noVerticalScroll(page)).toBe(true);
+  expect(await insideViewport(page, '.hand-fan')).toBe(true);
+  const fanBox = (await page.locator('.hand-fan').boundingBox())!;
+  const stripBox = (await page.locator('[role="tablist"]').boundingBox())!;
+  expect(fanBox.y + fanBox.height).toBeLessThanOrEqual(stripBox.y + 0.5);
+  await page.getByTestId('panel-toggle').click(); // back to collapsed for anything below
   expect(await noHorizontalScroll(page)).toBe(true);
   expect(await auditTapTargets(page)).toEqual([]);
   await ctx.close();

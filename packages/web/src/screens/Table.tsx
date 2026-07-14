@@ -18,7 +18,7 @@ import { ConnectionOverlay } from '../components/ConnectionOverlay';
 import { HandFan } from '../components/HandFan';
 import { HandResult } from '../components/HandResult';
 import { NameBox } from '../components/NameBox';
-import { HistoryPanel } from '../components/HistoryPanel';
+import { SidePanel } from '../components/SidePanel';
 import { MatchEnd, SAVE_PROMPT_KEY } from '../components/MatchEnd';
 import { PlayerBar } from '../components/PlayerBar';
 import { SeatBadge } from '../components/SeatBadge';
@@ -429,7 +429,7 @@ export function TableView(props: TableViewProps) {
           onPlay={(card) => onMove({ type: 'PLAY', seat: self, card })}
         />
       </div>
-      <HistoryPanel hands={state.history.hands} currentTricks={state.history.tricks} view={view} seats={seats} />
+      <SidePanel code={code} hands={state.history.hands} currentTricks={state.history.tricks} view={view} seats={seats} />
       <Toasts toasts={state.toasts} onExpire={onToastExpire} />
       {view.winner === null && (
         <HandResult

@@ -72,7 +72,7 @@ export interface TableUiState {
    *  this for rendering; see `Cue.trick`, which snapshots the record onto
    *  the owning cue so a later trick_won can never overwrite what an
    *  earlier, still-queued trick_won cue paints); history: the in-session
-   *  record the HistoryPanel shows ("since you joined" — a reload starts it
+   *  record the SidePanel shows ("since you joined" — a reload starts it
    *  fresh; the welcome snapshot has no backlog). */
   trickPlays: { seat: Seat; card: CardId }[];
   lastTrick: TrickRecord | null;
