@@ -337,7 +337,7 @@ h1, h2 { margin: 0.2em 0; }
    box-shadow never interpolates (no-animated-box-shadow). Emitted ONLY while
    no winner ring exists, so .won never competes. Distinct from --ring-win
    (kasavu + lamp glow): a plain 2px --accent ring, so lead != win. */
-.trick-card.lead .card { box-shadow: var(--edge-hi), 0 0 0 2px var(--accent); z-index: 1; }
+.trick-card.lead .card { box-shadow: var(--edge-hi), 0 0 0 4px var(--accent), 0 0 12px 3px var(--lamp); z-index: 1; }
 
 /* trick sweep — cards gathered toward the winner */
 .trick-area[data-sweep] .trick-card .card { animation: sweep var(--dur-sweep) var(--ease-in) both; }
