@@ -34,17 +34,16 @@ const seatChip = (s: SeatInfo): string | null =>
           ? 'away'
           : null;
 
-/** The persistent tabbed panel (R3, chess.com pattern): Moves (the reducer's
+/** The persistent tabbed panel (chess.com pattern): Moves (the reducer's
  *  L7 history, restyled with mini-cards + avatars) and Info. Root keeps the
- *  history-panel testid — it is mobile.spec's docked-panel probe. Desktop
- *  (>=900px): sticky right column. Phones: in-flow dock; collapse below
- *  760px height is pure media CSS (jsdom ignores it, so unit tests always
- *  see content), driven by data-expanded from the chevron. Tabs follow the
+ *  history-panel testid — it is mobile.spec's docked-panel probe. Always
+ *  expanded on every viewport (round 5: the collapse chevron is gone).
+ *  Desktop (>=900px): sticky right column. Phones: in-flow dock BELOW the
+ *  one-screen play column; the page scrolls to reach it. Tabs follow the
  *  WAI-ARIA pattern: roving tabindex, arrow/Home/End, automatic activation,
  *  selection never color-only (zari underline + weight + aria-selected). */
 export function SidePanel({ code, hands, currentTricks, view, seats, replay = null, onReplay }: SidePanelProps) {
   const [tab, setTab] = useState<PanelTab>('moves');
-  const [expanded, setExpanded] = useState(false);
   const movesRef = useRef<HTMLButtonElement>(null);
   const infoRef = useRef<HTMLButtonElement>(null);
   const order: PanelTab[] = ['moves', 'info'];
@@ -109,23 +108,12 @@ export function SidePanel({ code, hands, currentTricks, view, seats, replay = nu
   );
 
   return (
-    <aside class="side-panel" data-testid="history-panel" data-expanded={expanded ? '1' : '0'} aria-label="Game panel">
+    <aside class="side-panel" data-testid="history-panel" aria-label="Game panel">
       <div class="tab-strip">
         <div role="tablist" aria-label="Table panel" class="tablist">
           {tabBtn('moves', 'panel-tab-moves', 'Moves')}
           {tabBtn('info', 'panel-tab-info', 'Info')}
         </div>
-        <button
-          class="tool-btn icon panel-toggle"
-          data-testid="panel-toggle"
-          aria-expanded={expanded ? 'true' : 'false'}
-          aria-label={expanded ? 'Collapse panel' : 'Expand panel'}
-          onClick={() => setExpanded(!expanded)}
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            {expanded ? <path d="M6 15l6-6 6 6" transform="rotate(180 12 12)" /> : <path d="M6 15l6-6 6 6" />}
-          </svg>
-        </button>
       </div>
       <div role="tabpanel" id="tabpanel-moves" aria-labelledby="tab-moves" tabIndex={0} hidden={tab !== 'moves'} class="tabpanel">
         <p class="muted history-note">Showing play since you joined — earlier hands aren't available.</p>

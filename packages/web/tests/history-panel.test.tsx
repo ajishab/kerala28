@@ -108,15 +108,6 @@ describe('SidePanel — tabs (aria pattern)', () => {
     expect(moves.getAttribute('aria-selected')).toBe('true');
   });
 
-  it('panel-toggle flips aria-expanded and data-expanded (collapse itself is media CSS)', () => {
-    render(<SidePanel {...base} hands={[]} currentTricks={[]} />);
-    const toggle = screen.getByTestId('panel-toggle');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.getByTestId('history-panel').getAttribute('data-expanded')).toBe('0');
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByTestId('history-panel').getAttribute('data-expanded')).toBe('1');
-  });
 });
 
 describe('TableView docked panel', () => {

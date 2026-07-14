@@ -600,22 +600,6 @@ h1, h2 { margin: 0.2em 0; }
 .info-players li { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }
 .info-players .info-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* phone dock collapse — media CSS only, so jsdom unit tests always see
-   content; the chevron is redundant (hence hidden) on tall/wide viewports */
-@media (max-width: 899px) and (max-height: 759px) {
-  .side-panel[data-expanded='0'] .tabpanel { display: none; }
-  /* expanded dock must fit the same one-screen budget on short phones:
-     44 strip + 118 tabpanel + 3 chrome borders = 165 → at 375×667 the game
-     column keeps 667−12−6−165 = 484px ≥ its shrink-pinned minimum (blocker
-     fix — at 160px the hand fan painted over the tab strip). Task 7: the
-     sticky replay-bar (~53px) is a permanent LAST child of this tabpanel, so
-     its content now reliably reaches the cap; the cap is trimmed from 136 to
-     keep the docked panel within the same budget with the bar present. */
-  .side-panel[data-expanded='1'] .tabpanel { max-height: 118px; }
-}
-@media (min-width: 900px), (min-height: 760px) {
-  .panel-toggle { display: none; }
-}
 .history-row {
   display: flex; align-items: center; gap: 10px; padding: 8px 12px;
   border-bottom: 1px solid var(--chrome-line); font-variant-numeric: tabular-nums;
