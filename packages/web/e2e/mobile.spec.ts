@@ -56,8 +56,7 @@ test('375x667: no horizontal scroll, hand fully in-viewport, always-expanded pan
   await expect(page.getByTestId('history-panel')).toBeVisible();
   await expect(page.getByTestId('panel-tab-moves')).toBeVisible();
 
-  // Never horizontal; tap targets comfortable (the removed toggle simply no
-  // longer appears in the audit; the docked tab/replay buttons stay ≥44px).
+  // Never horizontal; tap targets comfortable (the docked tab buttons stay ≥44px).
   expect(await noHorizontalScroll(page)).toBe(true);
   expect(await auditTapTargets(page)).toEqual([]);
 

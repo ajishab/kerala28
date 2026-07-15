@@ -297,36 +297,6 @@ h1, h2 { margin: 0.2em 0; }
   to { opacity: 1; transform: none; }
 }
 
-/* trick-context pill base — now used ONLY by the replay chip (the live
-   who-led text was replaced by the .lead card ring below) */
-.trick-context {
-  position: absolute; top: 6px; left: 8px; z-index: 1;
-  display: flex; align-items: center; gap: 5px;
-  background: var(--well); border: 1px solid var(--kasavu-line);
-  border-radius: var(--radius-pill); padding: 2px 10px;
-  font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: var(--ls-caps); color: var(--paper-dim);
-}
-
-/* ===== replay (R4): exactly ONE thing animates on a step — the layer
-   cross-fades in --dur-tap, opacity only. Entrance/sweep animations are
-   dead inside replay; CALL TRUMP never renders here (phase surfaces are
-   TableView-level). Reduced-motion blanket kill covers the fade. ===== */
-.replay-layer { position: absolute; inset: 0; animation: replay-fade var(--dur-tap) var(--ease-out) both; }
-@keyframes replay-fade { from { opacity: 0; } }
-.trick-area[data-replay] .trick-card .card { animation: none; }
-.trick-context.replay-chip { text-transform: none; letter-spacing: 0; gap: 8px; }
-.trick-context.replay-chip .replay-hint { color: var(--glow); }
-.replay-bar {
-  position: sticky; bottom: 0; display: flex; gap: 6px; align-items: center;
-  margin: 8px -12px -8px; padding: 4px 12px;
-  background: var(--chrome-2); border-top: 1px solid var(--chrome-line);
-}
-.replay-bar .replay-live { margin-left: auto; min-height: 44px; padding: 6px 14px; }
-[data-testid='history-current'] .history-trick[aria-current='true'],
-.tabpanel .history-trick[aria-current='true'] {
-  background: var(--chrome-3); box-shadow: inset 2px 0 0 var(--kasavu);
-}
-
 /* trick hold: zari ring on the winner (static shadow), the rest dim */
 .trick-card.won .card { box-shadow: var(--edge-hi), var(--ring-win); z-index: 1; }
 .trick-card.spent .card { opacity: 0.55; transition: opacity var(--dur-move) var(--ease-out); }
