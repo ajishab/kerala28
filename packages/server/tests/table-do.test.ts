@@ -224,6 +224,11 @@ describe('GameTable same-seats rematch', () => {
     for (const i of [1, 2, 3]) expect(seats?.[i]?.isBot).toBe(true);
     const state = await runInDurableObject(successor, (_i, s) => s.storage.get<GameState>('state'));
     expect(state?.phase).toBe('bidding');
+    // the deal passes between matches: the successor deals from the seat after
+    // the finished match's last dealer (createGame otherwise resets to seat 0,
+    // so who deals/leads never changed on rematch).
+    const predDealer = (await runInDurableObject(stub, (_i, s) => s.storage.get<GameState>('state')))!.dealer;
+    expect(state?.dealer).toBe((predDealer + 1) % 4);
     // joining the successor is idempotent — the human already owns seat 0
     const joined = await successor.fetch('https://do/join', {
       method: 'POST',
@@ -231,6 +236,20 @@ describe('GameTable same-seats rematch', () => {
     });
     expect((await joined.json<{ seat: number }>()).seat).toBe(0);
     c.close();
+  }, 30_000);
+
+  it('startDealer from /init seeds who deals the first hand', async () => {
+    // Directly pins the /init → config → startGame → createGame(startDealer)
+    // threading that the rematch successor relies on.
+    const stub = stubFor('rm-dealer');
+    await stub.fetch('https://do/init', {
+      method: 'POST',
+      body: JSON.stringify({ tableId: 'rm-dealer', format: 1, rated: false, startDealer: 2 }),
+    });
+    await stub.fetch('https://do/join', { method: 'POST', headers: { 'x-player-id': 'p1', 'x-handle': 'p1' } });
+    await stub.fetch('https://do/fill-bots', { method: 'POST', headers: { 'x-player-id': 'p1' } });
+    const state = await runInDurableObject(stub, (_i, s) => s.storage.get<GameState>('state'));
+    expect(state?.dealer).toBe(2); // seat 0 would deal without the startDealer plumbing
   }, 30_000);
 
   it('is idempotent: a second tap re-announces the SAME successor', async () => {

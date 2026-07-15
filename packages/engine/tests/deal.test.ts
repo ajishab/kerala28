@@ -31,4 +31,17 @@ describe('createGame', () => {
     expect(createGame(6, 's1').state.hands).toEqual(createGame(6, 's1').state.hands);
     expect(createGame(6, 's1').state.hands).not.toEqual(createGame(6, 's2').state.hands);
   });
+
+  it('startDealer sets who deals; the opener and trick-leader follow them (rematch rotation)', () => {
+    const { state, events } = createGame(6, 'seed-a', 2);
+    expect(state.dealer).toBe(2);
+    expect(state.turn).toBe(3); // nextSeat(2)
+    expect(state.trickLeader).toBe(3);
+    expect(events.find((e) => e.type === 'hand_started')).toMatchObject({ dealer: 2 });
+  });
+
+  it('startDealer defaults to 0 (first match, unchanged)', () => {
+    expect(createGame(6, 'seed-a').state.dealer).toBe(0);
+    expect(createGame(6, 'seed-a').state.turn).toBe(1);
+  });
 });

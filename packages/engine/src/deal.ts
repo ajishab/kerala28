@@ -26,23 +26,32 @@ export function dealNewHand(s: GameState): GameEvent[] {
   return events;
 }
 
-export function createGame(target: 1 | 3 | 6, seed: string): { state: GameState; events: GameEvent[] } {
+/** `startDealer` seeds who deals the first hand (default 0). A rematch passes
+ *  the seat after the previous match's last dealer so the deal keeps passing
+ *  between matches instead of resetting to seat 0 every time. turn/trickLeader
+ *  are re-derived by dealNewHand from the dealer, so setting them here is only
+ *  for a consistent pre-deal snapshot. */
+export function createGame(
+  target: 1 | 3 | 6,
+  seed: string,
+  startDealer: Seat = 0,
+): { state: GameState; events: GameEvent[] } {
   const state: GameState = {
     target,
     rngState: seedFrom(seed),
     scores: [0, 0],
     handNumber: 1,
-    dealer: 0,
+    dealer: startDealer,
     phase: 'bidding',
     hands: [[], [], [], []],
     stock: [],
-    turn: 1,
+    turn: nextSeat(startDealer),
     highBid: null,
     passes: 0,
     trumpCard: null,
     trumpRevealed: false,
     mustPlayTrump: null,
-    trickLeader: 1,
+    trickLeader: nextSeat(startDealer),
     trick: [],
     captured: [[], []],
     trickCounts: [0, 0],

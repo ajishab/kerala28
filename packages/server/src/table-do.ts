@@ -4,6 +4,7 @@ import {
   createGame,
   eventVisibleTo,
   legalMoves,
+  nextSeat,
   viewFor,
 } from '@kerala28/engine';
 import type { GameEvent, GameState, Move, Seat } from '@kerala28/engine';
@@ -29,6 +30,9 @@ export interface TableConfig {
   rated: boolean;
   timings: { turnMs: number; reconnectMs: number; botMs: number };
   gameId?: string;
+  /** Seat that deals the first hand (default 0). Rematch successors inherit the
+   *  seat after the previous match's last dealer so the deal keeps passing. */
+  startDealer?: Seat;
 }
 
 /** Server-side seat record. playerId never leaves the DO (publicSeats strips it). */
@@ -152,6 +156,7 @@ export class GameTable extends DurableObject<Env> {
       format?: unknown;
       rated?: unknown;
       timings?: { turnMs?: unknown; reconnectMs?: unknown; botMs?: unknown };
+      startDealer?: unknown;
       players?: { playerId?: unknown; handle?: unknown; isAnonymous?: unknown; isBot?: unknown }[];
     };
     try {
@@ -190,6 +195,9 @@ export class GameTable extends DurableObject<Env> {
         reconnectMs: typeof body.timings?.reconnectMs === 'number' ? body.timings.reconnectMs : DEFAULT_RECONNECT_MS,
         botMs: typeof body.timings?.botMs === 'number' ? body.timings.botMs : 0,
       },
+      // 0..3 only; any other value (or absent) means seat 0 deals first.
+      startDealer:
+        body.startDealer === 1 || body.startDealer === 2 || body.startDealer === 3 ? body.startDealer : 0,
     };
     if (body.players) {
       this.seats = body.players.map((p) =>
@@ -367,7 +375,7 @@ export class GameTable extends DurableObject<Env> {
   private async startGame(): Promise<void> {
     if (!this.config) throw new Error('startGame before init');
     this.config.gameId = crypto.randomUUID();
-    const { state, events } = createGame(this.config.format, crypto.randomUUID());
+    const { state, events } = createGame(this.config.format, crypto.randomUUID(), this.config.startDealer ?? 0);
     this.state = state;
     await this.persist(events);
     this.broadcast(events);
@@ -775,6 +783,10 @@ export class GameTable extends DurableObject<Env> {
         ? { isBot: true as const, handle: s?.handle ?? (BOT_NAMES[i] ?? `Bot ${i}`) }
         : { playerId: s.playerId, handle: s.handle, isAnonymous: s.anon };
     });
+    // The deal keeps passing between matches: the successor's first dealer is the
+    // seat after this match's last dealer, so a rematch changes who deals/leads
+    // (createGame resets to seat 0 without this).
+    const startDealer = nextSeat(this.state?.dealer ?? 0);
     const stub = this.env.GAME_TABLE.get(this.env.GAME_TABLE.idFromName(successorId));
     const created = await stub.fetch('https://do/init', {
       method: 'POST',
@@ -783,6 +795,7 @@ export class GameTable extends DurableObject<Env> {
         format: cfg.format,
         rated: cfg.rated,
         timings: cfg.timings,
+        startDealer,
         players,
       }),
     });
