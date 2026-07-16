@@ -7,6 +7,7 @@ import type { TokenProvider } from '../src/auth';
 import { BidSheet } from '../src/components/BidSheet';
 import { CALLOUT_KEY, CallTrumpButton } from '../src/components/CallTrumpButton';
 import { TrumpPicker } from '../src/components/TrumpPicker';
+import { SecondBidSheet } from '../src/components/SecondBidSheet';
 import { SESSION_KEY } from '../src/session';
 import type { GameSocket } from '../src/socket';
 import { Table } from '../src/screens/Table';
@@ -83,6 +84,42 @@ describe('TrumpPicker', () => {
   it('renders nothing for non-bidders (no SET_TRUMP in legal)', () => {
     const { container } = render(<TrumpPicker legal={[]} onMove={vi.fn()} />);
     expect(container.firstChild).toBeNull();
+  });
+});
+
+describe('SecondBidSheet — the post-deal raise window', () => {
+  const secondBidLegal: Move[] = [
+    { type: 'DECLINE', seat: 0 },
+    { type: 'RAISE', seat: 0, value: 24 },
+    { type: 'RAISE', seat: 0, value: 25 },
+    { type: 'RAISE', seat: 0, value: 26 },
+    { type: 'RAISE', seat: 0, value: 27 },
+    { type: 'RAISE', seat: 0, value: 28 },
+  ];
+
+  it('No submits DECLINE', () => {
+    const onMove = vi.fn();
+    render(<SecondBidSheet legal={secondBidLegal} highBid={{ seat: 0, value: 14 }} onMove={onMove} />);
+    act(() => screen.getByTestId('second-bid-no').click());
+    expect(onMove).toHaveBeenCalledWith({ type: 'DECLINE', seat: 0 });
+  });
+
+  it('Yes reveals a stepper (default = min = 24), stepping stays in [24..28], send submits RAISE', () => {
+    const onMove = vi.fn();
+    render(<SecondBidSheet legal={secondBidLegal} highBid={{ seat: 0, value: 14 }} onMove={onMove} />);
+    act(() => screen.getByTestId('second-bid-yes').click());
+    expect(screen.getByTestId('second-bid-value').textContent).toBe('24');
+    expect((screen.getByTestId('second-bid-minus') as HTMLButtonElement).disabled).toBe(true);
+    act(() => screen.getByTestId('second-bid-plus').click());
+    act(() => screen.getByTestId('second-bid-plus').click());
+    expect(screen.getByTestId('second-bid-value').textContent).toBe('26');
+    act(() => screen.getByTestId('second-bid-send').click());
+    expect(onMove).toHaveBeenCalledWith({ type: 'RAISE', seat: 0, value: 26 });
+  });
+
+  it('renders nothing when it is not our turn (no RAISE/DECLINE in legal)', () => {
+    const { container } = render(<SecondBidSheet legal={[]} highBid={{ seat: 1, value: 14 }} onMove={vi.fn()} />);
+    expect(container.querySelector('.second-bid-sheet')).toBeNull();
   });
 });
 
@@ -241,6 +278,16 @@ describe('phase panels appear from legal, not client rules', () => {
       );
     });
     expect(screen.getByTestId('calltrump')).toBeTruthy();
+    act(() => {
+      sock.onMessage!(
+        stateMsg(playingView({ phase: 'second_bid', highBid: { seat: 0, value: 14 } }), [
+          { type: 'DECLINE', seat: 0 },
+          { type: 'RAISE', seat: 0, value: 24 },
+        ]),
+        1,
+      );
+    });
+    expect(screen.getByTestId('second-bid-sheet')).toBeTruthy();
   });
 
   it('mustPlayTrump renders the hint line', async () => {

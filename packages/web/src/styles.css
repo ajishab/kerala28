@@ -551,6 +551,8 @@ h1, h2 { margin: 0.2em 0; }
 .sheet-title { margin: 0; color: var(--paper-dim); }
 .stepper { display: flex; align-items: center; gap: 10px; }
 .stepper-value { font-size: 1.6rem; min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+/* "Go to Honours?" raise window (R3) — Yes reveals the stepper, No declines */
+.second-bid-choice { display: flex; gap: 8px; justify-content: center; }
 .picker-cards { display: flex; gap: 6px; flex-wrap: wrap; }
 .call-trump { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .callout {

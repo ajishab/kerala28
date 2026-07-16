@@ -1,0 +1,68 @@
+import type { Move, Seat } from '@kerala28/engine';
+import { useEffect, useState } from 'preact/hooks';
+
+export interface SecondBidSheetProps {
+  legal: Move[];
+  highBid: { seat: Seat; value: number } | null;
+  onMove(m: Move): void;
+}
+
+/** "Go to Honours?" — the post-deal raise window (spec R3). Shown ONLY to the
+ *  acting player: the engine emits RAISE/DECLINE in `legal` for the turn seat
+ *  only, so non-acting players get an empty legal set → this self-nulls (the
+ *  BidSheet/TrumpPicker/CallTrumpButton pattern). Yes reveals a stepper over
+ *  the ENUMERATED legal RAISE values (min = max(24, bid+1), max = 28) — bounds
+ *  read from the moves, never re-derived client-side; No submits DECLINE. */
+export function SecondBidSheet({ legal, highBid, onMove }: SecondBidSheetProps) {
+  const raises = legal.filter((m): m is Extract<Move, { type: 'RAISE' }> => m.type === 'RAISE');
+  const decline = legal.find((m): m is Extract<Move, { type: 'DECLINE' }> => m.type === 'DECLINE');
+  const values = raises.map((r) => r.value);
+  const min = values.length > 0 ? Math.min(...values) : 0;
+  const max = values.length > 0 ? Math.max(...values) : 0;
+  const [value, setValue] = useState(min);
+  const [going, setGoing] = useState(false);
+  useEffect(() => setValue(min), [min]);
+
+  if (decline === undefined && raises.length === 0) return null; // not our turn to act
+  const seat = decline?.seat ?? raises[0]!.seat;
+  const clamped = Math.min(Math.max(value, min), max);
+
+  return (
+    <div class="sheet second-bid-sheet" data-testid="second-bid-sheet">
+      <p class="sheet-title">Go to Honours?{highBid !== null ? ` (bid ${highBid.value})` : ''}</p>
+      {!going ? (
+        <div class="second-bid-choice">
+          {raises.length > 0 && (
+            <button class="btn primary" data-testid="second-bid-yes" onClick={() => setGoing(true)}>
+              Yes — raise
+            </button>
+          )}
+          {decline !== undefined && (
+            <button class="btn" data-testid="second-bid-no" onClick={() => onMove(decline)}>
+              No
+            </button>
+          )}
+        </div>
+      ) : (
+        <div class="stepper">
+          <button class="btn" data-testid="second-bid-minus" disabled={clamped <= min} onClick={() => setValue(clamped - 1)}>
+            −
+          </button>
+          <span class="stepper-value" data-testid="second-bid-value">
+            {clamped}
+          </span>
+          <button class="btn" data-testid="second-bid-plus" disabled={clamped >= max} onClick={() => setValue(clamped + 1)}>
+            +
+          </button>
+          <button
+            class="btn primary"
+            data-testid="second-bid-send"
+            onClick={() => onMove({ type: 'RAISE', seat, value: clamped })}
+          >
+            Raise to {clamped}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

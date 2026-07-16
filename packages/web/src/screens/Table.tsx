@@ -22,6 +22,7 @@ import { SidePanel } from '../components/SidePanel';
 import { MatchEnd, SAVE_PROMPT_KEY } from '../components/MatchEnd';
 import { PlayerBar } from '../components/PlayerBar';
 import { SeatBadge } from '../components/SeatBadge';
+import { SecondBidSheet } from '../components/SecondBidSheet';
 import { StatusStrip } from '../components/StatusStrip';
 import { Toasts } from '../components/Toasts';
 import { TrickArea } from '../components/TrickArea';
@@ -394,6 +395,7 @@ export function TableView(props: TableViewProps) {
           </TrickArea>
           {view.phase === 'bidding' && <BidSheet legal={state.legal} highBid={view.highBid} onMove={onMove} />}
           {view.phase === 'trump_selection' && <TrumpPicker legal={state.legal} onMove={onMove} />}
+          {view.phase === 'second_bid' && <SecondBidSheet legal={state.legal} highBid={view.highBid} onMove={onMove} />}
           {view.phase === 'playing' && <CallTrumpButton legal={state.legal} onMove={onMove} />}
           {view.mustPlayTrump && (
             <p class="hint" data-testid="must-play-trump">

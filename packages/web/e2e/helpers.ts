@@ -41,6 +41,12 @@ export async function playToMatchEnd(page: Page): Promise<void> {
       await page.getByTestId('trump-confirm').click().catch(() => undefined);
       continue;
     }
+    // second bid ("Go to Honours?"): decline — the safe, always-legal choice
+    const secondBidNo = page.getByTestId('second-bid-no');
+    if (await secondBidNo.isVisible()) {
+      await secondBidNo.click().catch(() => undefined);
+      continue;
+    }
     // playing: only legal cards render as <button> in the fan (Card.tsx)
     const playable = page.locator('.hand-fan button.card-face').first();
     if (await playable.isVisible()) {

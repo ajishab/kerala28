@@ -78,6 +78,12 @@ describe('L3 events → cues only, bounded', () => {
     expect(s.cues[0]!.id).toBe(6);
   });
 
+  it('a public raised event folds into the cue lane (like bid)', () => {
+    let s = boot();
+    s = reduceTable(s, msg(eventsMsg([{ type: 'raised', seat: 1, value: 24 }], mkView({ turn: 2 }))));
+    expect(s.cues.map((c) => c.event.type)).toEqual(['raised']);
+  });
+
   it('cueDone/toastExpired remove exactly by id', () => {
     let s = boot();
     s = reduceTable(s, msg(eventsMsg([{ type: 'passed', seat: 1 }, { type: 'passed', seat: 2 }], mkView())));
