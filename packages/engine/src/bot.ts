@@ -51,6 +51,9 @@ export function chooseBotMove(view: SeatView, legal: Move[]): Move {
   if (legal.length === 0) throw new Error('no legal moves');
   if (legal.length === 1) return legal[0]!;
 
+  const decline = legal.find((m) => m.type === 'DECLINE');
+  if (decline) return decline; // second_bid: bots never raise (spec R3, out of scope)
+
   const redeal = legal.find((m) => m.type === 'REDEAL');
   if (redeal) return redeal;
 

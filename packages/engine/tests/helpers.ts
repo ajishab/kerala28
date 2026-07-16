@@ -25,5 +25,11 @@ export function toTrumpSelection(seed: string, bidValue = 14) {
 export function toPlaying(seed: string, bidValue = 14) {
   const s = toTrumpSelection(seed, bidValue);
   const card = s.hands[1][0] as CardId;
-  return mustOk(applyMove(s, { type: 'SET_TRUMP', seat: 1, card })).state;
+  let st = mustOk(applyMove(s, { type: 'SET_TRUMP', seat: 1, card })).state;
+  if (st.phase === 'second_bid') {
+    // decline the raise window: bidder (seat 1) then partner (seat 3) → playing
+    st = mustOk(applyMove(st, { type: 'DECLINE', seat: 1 })).state;
+    st = mustOk(applyMove(st, { type: 'DECLINE', seat: 3 })).state;
+  }
+  return st;
 }

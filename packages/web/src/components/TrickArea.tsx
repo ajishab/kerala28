@@ -40,6 +40,8 @@ export function cueText(e: GameEvent, seats: SeatInfo[] | null): string | null {
       return `${name(e.seat)} redeals`;
     case 'trump_set':
       return `${name(e.seat)} sets the trump face-down`;
+    case 'raised':
+      return `${name(e.seat)} goes to Honours — ${e.value}`;
     case 'trump_revealed':
       return `${name(e.by)} calls trump — ${SUIT_GLYPH[suitOf(e.card)]}`;
     case 'trick_won':

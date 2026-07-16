@@ -1,6 +1,6 @@
 import { handPoints, rankIndex, suitOf } from './cards';
 import { dealNewHand } from './deal';
-import { nextSeat, teamOf } from './types';
+import { nextSeat, partnerOf, teamOf } from './types';
 import type { Seat, Team } from './types';
 import type { GameEvent, GameState, Move, MoveResult } from './state';
 
@@ -18,6 +18,8 @@ export function applyMove(state: GameState, move: Move): MoveResult {
       return applyBidding(s, move, events);
     case 'trump_selection':
       return applyTrumpSelection(s, move, events);
+    case 'second_bid':
+      return applySecondBid(s, move, events);
     case 'playing':
       return applyPlaying(s, move, events);
     default:
@@ -76,10 +78,46 @@ function applyTrumpSelection(s: GameState, move: Move, events: GameEvent[]): Mov
     events.push({ type: 'dealt', seat, cards: extra, visibleTo: seat });
   }
   s.stock = [];
+  if (s.highBid!.value < 28) {
+    s.phase = 'second_bid';
+    s.turn = s.highBid!.seat; // the winning bidder acts first
+  } else {
+    enterPlaying(s); // no room to raise — straight to play
+  }
+  return { ok: true, state: s, events };
+}
+
+/** Sets the fields the reducer establishes on entering trick play — the same
+ *  three the old applyTrumpSelection set inline. The concealed trump and the
+ *  full deal are already in place; this only flips the phase and hands the
+ *  lead to the opener (nextSeat(dealer)), NOT the bidder. */
+function enterPlaying(s: GameState): void {
   s.phase = 'playing';
   s.trickLeader = nextSeat(s.dealer);
   s.turn = s.trickLeader;
-  return { ok: true, state: s, events };
+}
+
+/** The post-deal raise window (spec R3). Turn enforcement in applyMove already
+ *  limits the actor to the bidder, then (on a bidder DECLINE) the partner. */
+function applySecondBid(s: GameState, move: Move, events: GameEvent[]): MoveResult {
+  const bidder = s.highBid!.seat;
+  if (move.type === 'RAISE') {
+    const min = Math.max(24, s.highBid!.value + 1);
+    if (!Number.isInteger(move.value) || move.value < min || move.value > 28) return err('invalid_raise');
+    s.highBid = { seat: bidder, value: move.value }; // seat stays the ORIGINAL bidder → scoring unaffected
+    events.push({ type: 'raised', seat: move.seat, value: move.value }); // public; move.seat = the raiser
+    enterPlaying(s);
+    return { ok: true, state: s, events };
+  }
+  if (move.type === 'DECLINE') {
+    if (move.seat === bidder) {
+      s.turn = partnerOf(bidder); // hand the option to the partner; window stays open
+      return { ok: true, state: s, events };
+    }
+    enterPlaying(s); // the partner declined too — play begins
+    return { ok: true, state: s, events };
+  }
+  return err('bad_phase');
 }
 
 function applyPlaying(s: GameState, move: Move, events: GameEvent[]): MoveResult {

@@ -1,6 +1,6 @@
 import type { CardId, Seat, Team } from './types';
 
-export type Phase = 'bidding' | 'trump_selection' | 'playing' | 'match_complete';
+export type Phase = 'bidding' | 'trump_selection' | 'second_bid' | 'playing' | 'match_complete';
 
 export interface PlayRecord {
   seat: Seat;
@@ -48,6 +48,7 @@ export type GameEvent =
   | { type: 'passed'; seat: Seat }
   | { type: 'redealt'; seat: Seat }
   | { type: 'trump_set'; seat: Seat }
+  | { type: 'raised'; seat: Seat; value: number }
   | { type: 'trump_revealed'; card: CardId; by: Seat; auto: boolean }
   | { type: 'played'; seat: Seat; card: CardId }
   | { type: 'trick_won'; seat: Seat; points: number }
@@ -59,6 +60,8 @@ export type Move =
   | { type: 'PASS'; seat: Seat }
   | { type: 'REDEAL'; seat: Seat }
   | { type: 'SET_TRUMP'; seat: Seat; card: CardId }
+  | { type: 'RAISE'; seat: Seat; value: number }
+  | { type: 'DECLINE'; seat: Seat }
   | { type: 'CALL_TRUMP'; seat: Seat }
   | { type: 'PLAY'; seat: Seat; card: CardId };
 

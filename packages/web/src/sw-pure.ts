@@ -29,7 +29,7 @@ export type GateRoute = 'home' | 'how' | 'profile' | 'queue' | 'table';
 export interface UpdateGateState {
   route: GateRoute;
   /** Current table phase; null when no live game view (pre-game/waiting). */
-  phase: 'bidding' | 'trump_selection' | 'playing' | 'match_complete' | null;
+  phase: 'bidding' | 'trump_selection' | 'second_bid' | 'playing' | 'match_complete' | null;
 }
 
 /** Updates (and protocol-skew reloads) apply ONLY at game boundaries —
