@@ -42,7 +42,7 @@ The load-bearing feature. A raise window opens **after** the concealed trump is 
 - The move route already forwards parsed moves to the engine; `parseClientMsg` (server protocol) must accept `RAISE`/`DECLINE`.
 
 **Client.**
-- Protocol (`packages/web/src/protocol.ts`): add `RAISE`/`DECLINE` to the client `Move` union; `SeatView.phase` gains `'second_bid'`.
+- Protocol: `packages/web/src/protocol.ts` re-exports `Move`/`SeatView`/`GameEvent` from `@kerala28/engine` and serializes moves verbatim (no move-type whitelist), so `RAISE`/`DECLINE` and `phase: 'second_bid'` flow through automatically — **no web/protocol edit needed** (type-parity is preserved). The engine and the *server* protocol allowlist are the only move-type edits.
 - New sheet **`SecondBidSheet`** ("Go to Honours?"), shown when `phase === 'second_bid'` **and** it is your turn (your `legal` offers RAISE/DECLINE): a **Yes/No** — **Yes** reveals a small stepper (min = `max(24, currentBid+1)`, max = 28, default = min) then submits `RAISE`; **No** submits `DECLINE`. Non-acting players see a quiet "second bid…" status, not the sheet.
 - **Notification**: the `raised` event becomes a cue/banner for **all four players** — e.g. *"Pathrose goes to Honours — 24"* (`cueText`). This satisfies the owner's "all players should be notified."
 - `tableStore`: the new phase/events flow through the existing reducer; `raised` is added as a cue (like `bid`). No snapshot-truth changes.
