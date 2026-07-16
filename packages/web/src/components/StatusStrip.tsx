@@ -1,5 +1,5 @@
 import { teamOf, type SeatView, type Team } from '@kerala28/engine';
-import { TOTAL_POINTS } from '../cards';
+import { TOTAL_POINTS, isHonoursBid } from '../cards';
 import type { SeatInfo } from '../protocol';
 
 export interface StatusStripProps {
@@ -22,7 +22,9 @@ export function StatusStrip({ view, seats }: StatusStripProps) {
   return (
     <div class="status-strip">
       <span data-testid="bid-cell">
-        {view.highBid !== null ? `Bid ${view.highBid.value} — ${bidderName}` : 'Bidding…'}
+        {view.highBid !== null
+          ? `Bid ${view.highBid.value}${isHonoursBid(view.highBid.value) ? ' (Honours)' : ''} — ${bidderName}`
+          : 'Bidding…'}
       </span>
       <span data-testid="points-cell">
         Us {view.capturedPoints[myTeam]} · Them {view.capturedPoints[otherTeam]} / {TOTAL_POINTS}

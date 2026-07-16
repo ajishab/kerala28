@@ -9,6 +9,10 @@ export const SUIT_COLOR: Record<Suit, 'black' | 'red'> = { S: 'black', H: 'red',
 export const RANK_POINTS: Record<Rank, number> = { J: 3, '9': 2, A: 1, '10': 1, K: 0, Q: 0, '8': 0, '7': 0 };
 export const TOTAL_POINTS = 28;
 
+/** Standard-28 "Honours" band (spec R2): a 20–24 contract. Label only —
+ *  scoring already handles this tier in the engine. */
+export const isHonoursBid = (bid: number): boolean => bid >= 20 && bid <= 24;
+
 export const cardLabel = (c: CardId): string => `${rankOf(c)}${SUIT_GLYPH[suitOf(c)]}`;
 
 /** Fan order: suits grouped in alternating colors (S, H, C, D), conventional

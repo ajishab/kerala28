@@ -182,6 +182,11 @@ describe('status strip', () => {
     expect(screen.getByTestId('points-cell').textContent).toBe('Us 9 · Them 6 / 28');
     expect(screen.getByTestId('score-cell').textContent).toBe('Match -2 : 4 → 6');
   });
+
+  it('a 20–24 contract reads as Honours; <20 is unchanged', () => {
+    renderTable({ view: playingView({ highBid: { seat: 0, value: 22 } }), seats: mkSeats() });
+    expect(screen.getByTestId('bid-cell').textContent).toBe('Bid 22 (Honours) — You');
+  });
 });
 
 describe('turn glow + timer', () => {

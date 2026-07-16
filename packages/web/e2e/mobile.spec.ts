@@ -51,10 +51,11 @@ test('375x667: no horizontal scroll, hand fully in-viewport, always-expanded pan
   // flows below the one-screen play column (reverses noVerticalScroll).
   expect(await pageScrolls(page)).toBe(true);
 
-  // R1: the panel is always present (no toggle) and its Moves tab is docked
-  // below the fold; both are in the DOM without any expand step.
+  // R1: the panel is always present, but during a LIVE match only the Info tab
+  // shows — the Moves history is hidden until match end.
   await expect(page.getByTestId('history-panel')).toBeVisible();
-  await expect(page.getByTestId('panel-tab-moves')).toBeVisible();
+  await expect(page.getByTestId('panel-tab-info')).toBeVisible();
+  await expect(page.getByTestId('panel-tab-moves')).toHaveCount(0);
 
   // Never horizontal; tap targets comfortable (the docked tab buttons stay ≥44px).
   expect(await noHorizontalScroll(page)).toBe(true);

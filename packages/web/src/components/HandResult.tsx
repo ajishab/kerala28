@@ -1,4 +1,5 @@
 import { teamOf, type SeatView } from '@kerala28/engine';
+import { isHonoursBid } from '../cards';
 import type { SeatInfo } from '../protocol';
 import type { Cue } from '../tableStore';
 
@@ -33,7 +34,8 @@ export function HandResult({ cue, seats, view, onDismiss }: HandResultProps) {
         )}
       </h2>
       <p>
-        {bidderName} bid {r.bid} and took {r.points} points.
+        {bidderName} bid {r.bid}
+        {isHonoursBid(r.bid) ? ' (Honours)' : ''} and took {r.points} points.
       </p>
       <p data-testid="hand-delta">
         {mine ? 'Your team' : 'Their team'} {signed} {unit}

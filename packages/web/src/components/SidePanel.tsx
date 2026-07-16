@@ -1,6 +1,6 @@
 import { suitOf, teamOf, type Seat, type SeatView } from '@kerala28/engine';
-import { useRef, useState } from 'preact/hooks';
-import { cardLabel, SUIT_COLOR } from '../cards';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { cardLabel, SUIT_COLOR, isHonoursBid } from '../cards';
 import type { SeatInfo } from '../protocol';
 import type { HandRecord, TrickRecord } from '../tableStore';
 import { Avatar } from './Avatar';
@@ -39,10 +39,17 @@ const seatChip = (s: SeatInfo): string | null =>
  *  WAI-ARIA pattern: roving tabindex, arrow/Home/End, automatic activation,
  *  selection never color-only (zari underline + weight + aria-selected). */
 export function SidePanel({ code, hands, currentTricks, view, seats }: SidePanelProps) {
-  const [tab, setTab] = useState<PanelTab>('moves');
+  // R1: the Moves history is hidden during a live match; it appears only at
+  // match-complete. During play the panel shows the Info tab alone.
+  const showMoves = view.winner !== null;
+  const [tab, setTab] = useState<PanelTab>(showMoves ? 'moves' : 'info');
   const movesRef = useRef<HTMLButtonElement>(null);
   const infoRef = useRef<HTMLButtonElement>(null);
-  const order: PanelTab[] = ['moves', 'info'];
+  const order: PanelTab[] = showMoves ? ['moves', 'info'] : ['info'];
+  useEffect(() => {
+    // force Info while Moves is hidden; auto-select Moves when it appears at match end
+    setTab(showMoves ? 'moves' : 'info');
+  }, [showMoves]);
   const refFor = (t: PanelTab) => (t === 'moves' ? movesRef : infoRef);
   const activate = (t: PanelTab): void => {
     setTab(t);
@@ -103,11 +110,12 @@ export function SidePanel({ code, hands, currentTricks, view, seats }: SidePanel
     <aside class="side-panel" data-testid="history-panel" aria-label="Game panel">
       <div class="tab-strip">
         <div role="tablist" aria-label="Table panel" class="tablist">
-          {tabBtn('moves', 'panel-tab-moves', 'Moves')}
+          {showMoves && tabBtn('moves', 'panel-tab-moves', 'Moves')}
           {tabBtn('info', 'panel-tab-info', 'Info')}
         </div>
       </div>
-      <div role="tabpanel" id="tabpanel-moves" aria-labelledby="tab-moves" tabIndex={0} hidden={tab !== 'moves'} class="tabpanel">
+      {showMoves && (
+        <div role="tabpanel" id="tabpanel-moves" aria-labelledby="tab-moves" tabIndex={0} hidden={tab !== 'moves'} class="tabpanel">
         <p class="muted history-note">Showing play since you joined — earlier hands aren't available.</p>
         {hands.length === 0 && currentTricks.length === 0 && <p class="muted">No completed tricks yet.</p>}
         {currentTricks.length > 0 && (
@@ -128,7 +136,8 @@ export function SidePanel({ code, hands, currentTricks, view, seats }: SidePanel
               <div class={`history-row ${r.made ? 'made' : 'failed'}`} data-testid={`history-hand-${r.hand}`}>
                 <Avatar handle={bidder?.handle ?? `Seat ${r.bidder}`} isBot={bidder?.isBot ?? false} size={20} />
                 <span>
-                  Hand {r.hand} · {nameOf(r.bidder)} bid {r.bid} → {r.points} pts · {r.made ? 'made' : 'failed'}
+                  Hand {r.hand} · {nameOf(r.bidder)} bid {r.bid}
+                  {isHonoursBid(r.bid) ? ' (Honours)' : ''} → {r.points} pts · {r.made ? 'made' : 'failed'}
                 </span>
                 {r.cot && !r.made && <span class="seat-chip">doubled</span>}
                 <span class={`delta ${r.delta >= 0 ? 'pos' : 'neg'}`}>{signed}</span>
@@ -137,7 +146,8 @@ export function SidePanel({ code, hands, currentTricks, view, seats }: SidePanel
             </section>
           );
         })}
-      </div>
+        </div>
+      )}
       <div role="tabpanel" id="tabpanel-info" aria-labelledby="tab-info" tabIndex={0} hidden={tab !== 'info'} class="tabpanel">
         <dl class="info-rows">
           <div class="info-row">
