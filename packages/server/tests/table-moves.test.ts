@@ -107,4 +107,35 @@ describe('GameTable moves', () => {
     });
     clients.forEach((c) => c.close());
   });
+
+  it('passes through the second_bid window and fans a raised event to all four seats', async () => {
+    const { clients, welcomes } = await startedTable('m-e');
+    const latest: (ServerMsg & { type: 'state' | 'events' })[] = [...welcomes];
+    let guard = 0;
+    // drive random legal moves until the public phase reaches second_bid
+    while (latest[0]!.view.phase !== 'second_bid' && guard++ < 300) {
+      const turnSeat = latest[0]!.view.turn;
+      const legal = latest[turnSeat]!.legal;
+      expect(legal.length).toBeGreaterThan(0);
+      // Keep the winning bid < 28 so this single-hand (target 1) match reliably
+      // opens the raise window — a bid of exactly 28 skips second_bid straight to
+      // play, and the one hand would end the match with no window to observe.
+      const pool = legal.filter((m) => !(m.type === 'BID' && m.value === 28));
+      const pick = pool.length > 0 ? pool : legal;
+      clients[turnSeat]!.send({ type: 'move', move: pick[Math.floor(Math.random() * pick.length)]! });
+      const updates = await Promise.all(clients.map((c) => c.nextOfType('events')));
+      updates.forEach((u, i) => (latest[i] = u));
+      if (updates[0]!.view.winner !== null) break; // a bid-28 hand played out; next hand opens a window
+    }
+    expect(latest[0]!.view.phase).toBe('second_bid');
+    const bidder = latest[0]!.view.turn;
+    const raise = latest[bidder]!.legal.find((m) => m.type === 'RAISE');
+    expect(raise).toBeDefined(); // the acting seat carries the raise option
+    clients[bidder]!.send({ type: 'move', move: raise! });
+    const updates = await Promise.all(clients.map((c) => c.nextOfType('events')));
+    for (const u of updates) expect(u.events.some((e) => e.type === 'raised')).toBe(true); // public to all
+    expect(updates[0]!.view.highBid!.value).toBe((raise as { value: number }).value); // contract carries the raised value
+    expect(updates[0]!.view.phase).toBe('playing');
+    clients.forEach((c) => c.close());
+  });
 });

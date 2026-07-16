@@ -39,4 +39,17 @@ describe('parseClientMsg', () => {
   it('accepts the bare rematch request', () => {
     expect(parseClientMsg(JSON.stringify({ type: 'rematch' }))).toEqual({ type: 'rematch' });
   });
+
+  it('accepts the second-bid moves (RAISE carries its value; DECLINE is bare)', () => {
+    expect(parseClientMsg(JSON.stringify({ type: 'move', move: { type: 'RAISE', seat: 1, value: 24 } }))).toEqual({
+      type: 'move',
+      move: { type: 'RAISE', seat: 1, value: 24 },
+    });
+    expect(parseClientMsg(JSON.stringify({ type: 'move', move: { type: 'DECLINE', seat: 3 } }))).toEqual({
+      type: 'move',
+      move: { type: 'DECLINE', seat: 3 },
+    });
+    // still rejects a bad seat on the new types (shape guard unchanged)
+    expect(parseClientMsg(JSON.stringify({ type: 'move', move: { type: 'DECLINE', seat: 9 } }))).toBeNull();
+  });
 });

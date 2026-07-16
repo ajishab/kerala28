@@ -41,7 +41,7 @@ export type ServerMsg =
   | { type: 'emote'; v: number; seat: Seat; kind: EmoteKind }
   | { type: 'rematch'; v: number; tableId: string };
 
-const MOVE_TYPES = new Set(['BID', 'PASS', 'REDEAL', 'SET_TRUMP', 'CALL_TRUMP', 'PLAY']);
+const MOVE_TYPES = new Set(['BID', 'PASS', 'REDEAL', 'SET_TRUMP', 'CALL_TRUMP', 'PLAY', 'RAISE', 'DECLINE']);
 
 /** Shape guard only — the engine's applyMove re-validates every rule. The
  *  server overwrites move.seat from the socket attachment regardless. */
