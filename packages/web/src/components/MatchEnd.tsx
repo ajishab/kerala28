@@ -1,4 +1,5 @@
 import { teamOf, type SeatView, type Team } from '@kerala28/engine';
+import { useState } from 'preact/hooks';
 import type { SeatInfo } from '../protocol';
 import { Avatar } from './Avatar';
 
@@ -26,7 +27,24 @@ export interface MatchEndProps {
  *  same-seats is impossible (a human seat abandoned), the button is relabeled
  *  to the honest new-table flow — never a silent reshuffle. */
 export function MatchEnd({ view, sameSeats, showSavePrompt, seats, onRematch, onHome, onSaveStats, onDismissSave }: MatchEndProps) {
+  // Declared before the winner guard so hook order stays stable (Table only
+  // mounts MatchEnd when winner !== null, but the guard is kept defensively).
+  const [reviewing, setReviewing] = useState(false);
   if (view.winner === null) return null;
+
+  // "View history": dismiss the full overlay so the table + the now-revealed
+  // Moves history show behind; a fixed pill brings the results/actions back.
+  if (reviewing) {
+    return (
+      <div class="match-review-pill" data-testid="match-review-pill">
+        <span class="muted">Match over</span>
+        <button class="btn primary" data-testid="match-results-reopen" onClick={() => setReviewing(false)}>
+          Match results
+        </button>
+      </div>
+    );
+  }
+
   const myTeam = teamOf(view.seat);
   const won = view.winner === myTeam;
   const loser = (1 - view.winner) as Team;
@@ -56,6 +74,9 @@ export function MatchEnd({ view, sameSeats, showSavePrompt, seats, onRematch, on
       </button>
       <button class="btn" data-testid="match-end-home" onClick={onHome}>
         Home
+      </button>
+      <button class="btn ghost" data-testid="match-end-view-history" onClick={() => setReviewing(true)}>
+        View history
       </button>
       {showSavePrompt && (
         <div class="save-stats" data-testid="save-stats">

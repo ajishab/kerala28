@@ -213,6 +213,18 @@ describe('Table endgame wiring', () => {
     expect(navigate).toHaveBeenCalledWith({ name: 'home' });
   });
 
+  it('View history dismisses the overlay to reveal the history; the results pill brings it back', async () => {
+    await mountFinished(stubApi(), guestTokens);
+    expect(screen.getByTestId('match-end')).toBeTruthy();
+    act(() => screen.getByTestId('match-end-view-history').click());
+    expect(screen.queryByTestId('match-end')).toBeNull(); // full overlay dismissed…
+    expect(screen.getByTestId('match-review-pill')).toBeTruthy(); // …replaced by the compact pill
+    expect(screen.getByTestId('history-panel')).toBeTruthy(); // the Moves history is reachable behind it
+    act(() => screen.getByTestId('match-results-reopen').click());
+    expect(screen.getByTestId('match-end')).toBeTruthy(); // overlay + Rematch/Home restored
+    expect(screen.queryByTestId('match-review-pill')).toBeNull();
+  });
+
   it('save prompt: supabase+anonymous only, persistent dismiss', async () => {
     await mountFinished(stubApi(), supabaseAnonTokens);
     const prompt = await screen.findByTestId('save-stats');

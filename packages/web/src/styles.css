@@ -553,6 +553,7 @@ h1, h2 { margin: 0.2em 0; }
 .stepper-value { font-size: 1.6rem; min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
 /* "Go to Honours?" raise window (R3) — Yes reveals the stepper, No declines */
 .second-bid-choice { display: flex; gap: 8px; justify-content: center; }
+.second-bid-explain { margin: 0 0 4px; font-size: var(--fs-sm); text-align: center; }
 .picker-cards { display: flex; gap: 6px; flex-wrap: wrap; }
 .call-trump { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .callout {
@@ -623,6 +624,14 @@ h1, h2 { margin: 0.2em 0; }
   animation: overlay-in var(--dur-tap) var(--ease-out) both;  /* full-screen surfaces never translate */
 }
 @keyframes overlay-in { from { opacity: 0; } }
+/* match-review pill: shown while the match-end overlay is dismissed for a
+   history review; brings the results/actions back. Static (no animated shadow). */
+.match-review-pill {
+  position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  z-index: 22; display: flex; align-items: center; gap: 10px;
+  background: var(--chrome-1); border: 1px solid var(--kasavu-line);
+  border-radius: var(--radius-pill); padding: 8px 8px 8px 16px; box-shadow: var(--elev-2);
+}
 .reconnect-pill, .update-pill {
   position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 15;
   background: var(--chrome-1); border: 1px solid var(--accent); border-radius: var(--radius-pill);

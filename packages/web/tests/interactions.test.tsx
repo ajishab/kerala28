@@ -117,6 +117,15 @@ describe('SecondBidSheet — the post-deal raise window', () => {
     expect(onMove).toHaveBeenCalledWith({ type: 'RAISE', seat: 0, value: 26 });
   });
 
+  it('states the numbers explicitly: current bid, the Honours target, and "Honours" on send', () => {
+    render(<SecondBidSheet legal={secondBidLegal} highBid={{ seat: 0, value: 14 }} onMove={vi.fn()} />);
+    expect(screen.getByTestId('second-bid-yes').textContent).toContain('bid 24'); // target = min raise, not the current bid
+    expect(screen.getByTestId('second-bid-no').textContent).toContain('keep 14'); // current bid, explicit
+    expect(screen.getByText(/Your bid is 14\. Going Honours raises it to 24/)).toBeTruthy();
+    act(() => screen.getByTestId('second-bid-yes').click());
+    expect(screen.getByTestId('second-bid-send').textContent).toContain('Bid 24 — Honours');
+  });
+
   it('renders nothing when it is not our turn (no RAISE/DECLINE in legal)', () => {
     const { container } = render(<SecondBidSheet legal={[]} highBid={{ seat: 1, value: 14 }} onMove={vi.fn()} />);
     expect(container.querySelector('.second-bid-sheet')).toBeNull();

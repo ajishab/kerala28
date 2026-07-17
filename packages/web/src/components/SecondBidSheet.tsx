@@ -29,17 +29,22 @@ export function SecondBidSheet({ legal, highBid, onMove }: SecondBidSheetProps) 
 
   return (
     <div class="sheet second-bid-sheet" data-testid="second-bid-sheet">
-      <p class="sheet-title">Go to Honours?{highBid !== null ? ` (bid ${highBid.value})` : ''}</p>
+      <p class="sheet-title">Go to Honours?</p>
+      {highBid !== null && (
+        <p class="muted second-bid-explain">
+          Your bid is {highBid.value}. Going Honours raises it to {min} — worth more, but you have to make it.
+        </p>
+      )}
       {!going ? (
         <div class="second-bid-choice">
           {raises.length > 0 && (
             <button class="btn primary" data-testid="second-bid-yes" onClick={() => setGoing(true)}>
-              Yes — raise
+              Yes — bid {min}
             </button>
           )}
           {decline !== undefined && (
             <button class="btn" data-testid="second-bid-no" onClick={() => onMove(decline)}>
-              No
+              {highBid !== null ? `No — keep ${highBid.value}` : 'No'}
             </button>
           )}
         </div>
@@ -59,7 +64,7 @@ export function SecondBidSheet({ legal, highBid, onMove }: SecondBidSheetProps) 
             data-testid="second-bid-send"
             onClick={() => onMove({ type: 'RAISE', seat, value: clamped })}
           >
-            Raise to {clamped}
+            Bid {clamped} — Honours
           </button>
         </div>
       )}
