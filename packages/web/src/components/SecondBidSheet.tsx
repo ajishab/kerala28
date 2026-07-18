@@ -32,7 +32,11 @@ export function SecondBidSheet({ legal, highBid, onMove }: SecondBidSheetProps) 
       <p class="sheet-title">Go to Honours?</p>
       {highBid !== null && (
         <p class="muted second-bid-explain">
-          Your bid is {highBid.value}. Going Honours raises it to {min} — worth more, but you have to make it.
+          {seat !== highBid.seat
+            ? // The partner only gets this prompt after the bidder declined, so make
+              // both facts explicit: the team holds the bid, and the bidder passed.
+              `Your team holds the bid at ${highBid.value} and your partner passed on Honours. You can still take it — raise to ${min}.`
+            : `Your bid is ${highBid.value}. Going Honours raises it to ${min} — worth more, but you have to make it.`}
         </p>
       )}
       {!going ? (

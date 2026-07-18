@@ -126,6 +126,17 @@ describe('SecondBidSheet — the post-deal raise window', () => {
     expect(screen.getByTestId('second-bid-send').textContent).toContain('Bid 24 — Honours');
   });
 
+  it('the partner (prompted only after the bidder declined) is told the team holds the bid and the bidder passed', () => {
+    const partnerLegal: Move[] = [
+      { type: 'DECLINE', seat: 2 }, // acting seat 2 ≠ bidder seat 0 → this is the partner
+      { type: 'RAISE', seat: 2, value: 24 },
+    ];
+    render(<SecondBidSheet legal={partnerLegal} highBid={{ seat: 0, value: 16 }} onMove={vi.fn()} />);
+    const text = screen.getByTestId('second-bid-sheet').textContent ?? '';
+    expect(text).toContain('your partner passed on Honours'); // the bidder already declined
+    expect(text).toContain('holds the bid at 16'); // the team already won the auction
+  });
+
   it('renders nothing when it is not our turn (no RAISE/DECLINE in legal)', () => {
     const { container } = render(<SecondBidSheet legal={[]} highBid={{ seat: 1, value: 14 }} onMove={vi.fn()} />);
     expect(container.querySelector('.second-bid-sheet')).toBeNull();
