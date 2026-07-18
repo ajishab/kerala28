@@ -20,7 +20,10 @@ function stubTokens(overrides: Partial<TokenProvider> = {}): TokenProvider {
     signIn: {
       available: false,
       withEmail: async () => ({ ok: false }),
+      resetPassword: async () => ({ ok: false }),
     },
+    onPasswordRecovery: () => () => undefined,
+    setNewPassword: async () => ({ ok: false }),
     signOut: async () => undefined,
     ...overrides,
   };

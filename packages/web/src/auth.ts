@@ -84,6 +84,13 @@ export interface SupabaseLike {
       data: { session: { access_token: string } | null };
       error: { message: string; status?: number; code?: string } | null;
     }>;
+    resetPasswordForEmail(
+      email: string,
+      options?: { redirectTo?: string },
+    ): Promise<{ error: { message: string; status?: number; code?: string } | null }>;
+    onAuthStateChange(
+      cb: (event: string, session: unknown) => void,
+    ): { data: { subscription: { unsubscribe(): void } } };
     signOut(options?: { scope: 'global' | 'local' | 'others' }): Promise<{ error: { message: string } | null }>;
   };
 }
@@ -120,7 +127,17 @@ export interface TokenProvider {
   signIn: {
     available: boolean;
     withEmail(email: string, password: string): Promise<{ ok: boolean; message?: string }>;
+    /** Send the branded password-reset email. The link returns to site_url
+     *  (kerala28.com) in recovery mode. Guest: unavailable. */
+    resetPassword(email: string): Promise<{ ok: boolean; message?: string }>;
   };
+  /** Subscribe to Supabase's PASSWORD_RECOVERY event — fired when a reset link
+   *  is opened. The app routes to the reset screen. Returns an unsubscribe fn.
+   *  Guest: no-op (returns a no-op unsubscribe). */
+  onPasswordRecovery(handler: () => void): () => void;
+  /** Set a new password while in a recovery session (after a reset link).
+   *  Guest: unavailable. */
+  setNewPassword(password: string): Promise<{ ok: boolean; message?: string }>;
   /** Sign out of THIS device only (scope 'local' — the SDK default 'global'
    *  revokes every device). After it resolves, the next getToken() mints a
    *  fresh anonymous identity: first-visit behavior. Guest: no-op, never rendered. */
@@ -273,7 +290,10 @@ function guestProvider(cfg: AppConfig, fetchFn: typeof fetch, storage: StorageLi
     signIn: {
       available: false,
       withEmail: async () => ({ ok: false, message: 'Accounts need the Supabase build.' }),
+      resetPassword: async () => ({ ok: false, message: 'Accounts need the Supabase build.' }),
     },
+    onPasswordRecovery: () => () => undefined, // no recovery on the guest path
+    setNewPassword: async () => ({ ok: false, message: 'Accounts need the Supabase build.' }),
     async signOut() {
       // Nothing to sign out of: guest identity is device-local by construction,
       // and the affordance never renders (signIn.available gates all sign-in/out UI).
@@ -352,6 +372,30 @@ function supabaseProvider(cfg: AppConfig, load: (url: string, key: string) => Pr
         if (error !== null || data.session === null) return { ok: false, message: signInErrorCopy(error) };
         return { ok: true };
       },
+      async resetPassword(email) {
+        const c = await client();
+        // redirectTo omitted: the link returns to the project's site_url
+        // (kerala28.com), where the SDK detects recovery and fires the event.
+        const { error } = await c.auth.resetPasswordForEmail(email);
+        return error !== null ? { ok: false, message: upgradeErrorCopy(error) } : { ok: true };
+      },
+    },
+    onPasswordRecovery(handler) {
+      let unsub: (() => void) | null = null;
+      // Client init processes the recovery token in the URL; subscribe as soon
+      // as it's ready so the PASSWORD_RECOVERY event isn't missed.
+      void client().then((c) => {
+        const { data } = c.auth.onAuthStateChange((event) => {
+          if (event === 'PASSWORD_RECOVERY') handler();
+        });
+        unsub = () => data.subscription.unsubscribe();
+      });
+      return () => unsub?.();
+    },
+    async setNewPassword(password) {
+      const c = await client();
+      const { error } = await c.auth.updateUser({ password });
+      return error !== null ? { ok: false, message: upgradeErrorCopy(error) } : { ok: true };
     },
     async signOut() {
       const c = await client();

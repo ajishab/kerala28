@@ -185,6 +185,8 @@ function fakeSupabase(opts?: { startSignedIn?: boolean }) {
         }
         return { data: { session: signInResult.session }, error: signInResult.error };
       },
+      resetPasswordForEmail: async () => ({ error: null }),
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => undefined } } }),
       signOut: async (options) => {
         signOutCalls.push(options);
         session = null;
@@ -262,6 +264,8 @@ describe('supabase path', () => {
           return { error: null };
         },
         signInWithPassword: async () => ({ data: { session: null }, error: null }),
+        resetPasswordForEmail: async () => ({ error: null }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => undefined } } }),
         signOut: async () => ({ error: null }),
       },
     };
@@ -314,6 +318,57 @@ describe('supabase path', () => {
     fake.signInResult = { session: null, error: { message: 'over rate limit', status: 429, code: 'over_request_rate_limit' } };
     const p = createTokenProvider(SB_CFG, { loadSupabase: async () => fake.client });
     expect((await p.signIn.withEmail('a@b.com', 'x')).message).toMatch(/Slow down/);
+  });
+
+  it('password recovery: resetPassword sends the email, onPasswordRecovery fires only on PASSWORD_RECOVERY, setNewPassword updates', async () => {
+    const hold: { cb: ((event: string, session: unknown) => void) | null } = { cb: null };
+    const calls: string[] = [];
+    const client: SupabaseLike = {
+      auth: {
+        getSession: async () => ({ data: { session: { access_token: 'jwt', user: { user_metadata: {} } } } }),
+        signInAnonymously: async () => ({ data: { session: { access_token: 'jwt' } }, error: null }),
+        refreshSession: async () => ({ data: { session: { access_token: 'jwt' } }, error: null }),
+        updateUser: async (a) => {
+          calls.push(`update:${a.password ?? ''}`);
+          return { error: null };
+        },
+        signInWithPassword: async () => ({ data: { session: null }, error: null }),
+        resetPasswordForEmail: async (email) => {
+          calls.push(`reset:${email}`);
+          return { error: null };
+        },
+        onAuthStateChange: (cb) => {
+          hold.cb = cb;
+          return { data: { subscription: { unsubscribe: () => calls.push('unsub') } } };
+        },
+        signOut: async () => ({ error: null }),
+      },
+    };
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => client });
+
+    expect((await p.signIn.resetPassword('a@b.com')).ok).toBe(true);
+    expect(calls).toContain('reset:a@b.com');
+
+    const recovered = vi.fn();
+    const unsub = p.onPasswordRecovery(recovered);
+    await Promise.resolve(); // client() promise resolves → subscription attaches
+    await Promise.resolve();
+    hold.cb?.('SIGNED_IN', null);
+    expect(recovered).not.toHaveBeenCalled(); // only the recovery event routes to the reset screen
+    hold.cb?.('PASSWORD_RECOVERY', null);
+    expect(recovered).toHaveBeenCalledTimes(1);
+    unsub();
+    expect(calls).toContain('unsub');
+
+    expect((await p.setNewPassword('newpass12')).ok).toBe(true);
+    expect(calls).toContain('update:newpass12');
+  });
+
+  it('guest path: resetPassword unavailable, onPasswordRecovery is a safe no-op, setNewPassword unavailable', async () => {
+    const p = createTokenProvider(GUEST_CFG, { fetchFn: neverCalledFetch, storage: memStorage() });
+    expect((await p.signIn.resetPassword('a@b.com')).ok).toBe(false);
+    expect((await p.setNewPassword('x')).ok).toBe(false);
+    expect(() => p.onPasswordRecovery(() => undefined)()).not.toThrow();
   });
 
   it('signOut is local-scope only (never global — other devices stay signed in)', async () => {

@@ -12,7 +12,9 @@ const stubTokens: TokenProvider = {
   getHandle: async () => null,
   rename: async () => ({ ok: false }),
   upgrade: { available: false, withEmail: async () => ({ ok: false }), setHandle: async () => ({ ok: false }) },
-  signIn: { available: false, withEmail: async () => ({ ok: false }) },
+  signIn: { available: false, withEmail: async () => ({ ok: false }), resetPassword: async () => ({ ok: false }) },
+  onPasswordRecovery: () => () => undefined,
+  setNewPassword: async () => ({ ok: false }),
   signOut: async () => undefined,
 };
 
@@ -164,7 +166,7 @@ describe('rejoin banner (G2) + navigation entries', () => {
     const signinTokens: TokenProvider = {
       ...stubTokens,
       kind: 'supabase',
-      signIn: { available: true, withEmail: vi.fn(async () => ({ ok: false })) },
+      signIn: { available: true, withEmail: vi.fn(async () => ({ ok: false })), resetPassword: vi.fn(async () => ({ ok: true })) },
     };
     rerender(<Home api={anonApi()} tokens={signinTokens} navigate={navigate} session={null} saveSession={vi.fn()} />);
     const link = await screen.findByTestId('signin-link');

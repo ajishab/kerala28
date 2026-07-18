@@ -10,6 +10,7 @@ describe('parseHash', () => {
     ['#/queue/3', { name: 'queue', format: 3 }],
     ['#/queue/6', { name: 'queue', format: 6 }],
     ['#/profile', { name: 'profile' }],
+    ['#/reset', { name: 'reset' }],
     ['#/how', { name: 'how' }],
     ['#/queue/9', { name: 'home' }],   // invalid format → home
     ['#/t/', { name: 'home' }],        // missing code → home
@@ -25,6 +26,7 @@ describe('parseHash', () => {
       { name: 'queue', format: 3 },
       { name: 'queue', format: 6 },
       { name: 'profile' },
+      { name: 'reset' },
       { name: 'how' },
     ];
     for (const r of routes) expect(parseHash(routeHash(r))).toEqual(r);

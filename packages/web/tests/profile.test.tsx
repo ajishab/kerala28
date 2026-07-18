@@ -14,6 +14,7 @@ function tokensWith(
   opts?: {
     signInAvailable?: boolean;
     withEmail?: TokenProvider['signIn']['withEmail'];
+    resetPassword?: TokenProvider['signIn']['resetPassword'];
     signOut?: TokenProvider['signOut'];
   },
 ): TokenProvider {
@@ -31,7 +32,10 @@ function tokensWith(
     signIn: {
       available: opts?.signInAvailable ?? false,
       withEmail: opts?.withEmail ?? vi.fn(async () => ({ ok: false as const })),
+      resetPassword: opts?.resetPassword ?? vi.fn(async () => ({ ok: true as const })),
     },
+    onPasswordRecovery: () => () => undefined,
+    setNewPassword: vi.fn(async () => ({ ok: true as const })),
     signOut: opts?.signOut ?? vi.fn(async () => undefined),
   };
 }
@@ -105,6 +109,25 @@ describe('Profile', () => {
   it('load failure shows friendly copy', async () => {
     render(<Profile api={apiFail()} tokens={tokensWith(false)} navigate={vi.fn()} />);
     expect((await screen.findByRole('alert')).textContent).toMatch(/Network problem/);
+  });
+
+  it('Forgot password: empty prompts for an email; filled sends the reset', async () => {
+    const resetPassword = vi.fn(async () => ({ ok: true as const }));
+    render(<Profile api={apiOk()} tokens={tokensWith(true, { signInAvailable: true, resetPassword })} navigate={vi.fn()} />);
+    await screen.findByTestId('signin-form');
+    // empty email → guidance, no send
+    act(() => screen.getByTestId('forgot-password').click());
+    expect(resetPassword).not.toHaveBeenCalled();
+    expect((await screen.findByRole('status')).textContent).toContain('Enter your email');
+    // filled email → sends the reset email
+    const email = screen.getByTestId('signin-email') as HTMLInputElement;
+    act(() => {
+      email.value = 'me@acct.com';
+      email.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => screen.getByTestId('forgot-password').click());
+    await waitFor(() => expect(resetPassword).toHaveBeenCalledWith('me@acct.com'));
+    expect((await screen.findByRole('status')).textContent).toContain('Check your email');
   });
 
   it('sign-in form renders only on the Supabase build for anonymous users', async () => {

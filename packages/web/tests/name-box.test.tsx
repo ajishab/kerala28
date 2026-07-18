@@ -68,6 +68,8 @@ describe('TokenProvider.rename — supabase path (claim write + forced refresh)'
           return { error: null };
         },
         signInWithPassword: async () => ({ data: { session: null }, error: { message: 'not used' } }),
+        resetPasswordForEmail: async () => ({ error: null }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => undefined } } }),
         signOut: async () => ({ error: null }),
       },
     };
@@ -105,7 +107,9 @@ function stubTokens(rename = vi.fn(async () => ({ ok: true as const }))): TokenP
     getHandle: async () => 'Guest-AB12',
     rename,
     upgrade: { available: false, withEmail: async () => ({ ok: false }), setHandle: async () => ({ ok: false }) },
-    signIn: { available: false, withEmail: vi.fn(async () => ({ ok: false })) },
+    signIn: { available: false, withEmail: vi.fn(async () => ({ ok: false })), resetPassword: async () => ({ ok: false }) },
+    onPasswordRecovery: () => () => undefined,
+    setNewPassword: async () => ({ ok: false }),
     signOut: vi.fn(async () => undefined),
   };
 }
@@ -184,7 +188,7 @@ describe('NameBox — guest sign-in block (R4)', () => {
   const signinTokens = (rename = vi.fn(async () => ({ ok: true as const }))) => ({
     ...stubTokens(rename),
     kind: 'supabase' as const,
-    signIn: { available: true, withEmail: vi.fn(async () => ({ ok: false })) },
+    signIn: { available: true, withEmail: vi.fn(async () => ({ ok: false })), resetPassword: vi.fn(async () => ({ ok: true })) },
   });
 
   it('for an anonymous guest on a sign-in-capable build, renders sign-in link -> guest caption -> Name, in order', async () => {

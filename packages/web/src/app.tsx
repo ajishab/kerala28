@@ -12,6 +12,7 @@ import { Home } from './screens/Home';
 import { HowToPlay } from './screens/HowToPlay';
 import { Profile } from './screens/Profile';
 import { Queue } from './screens/Queue';
+import { ResetPassword } from './screens/ResetPassword';
 import { Table } from './screens/Table';
 
 const tokens = createTokenProvider(CONFIG);
@@ -65,6 +66,9 @@ export function App() {
     if (route.name !== 'table') gateStore.set({ route: gateRouteOf(route.name), phase: null });
   }, [route]);
 
+  // A password-reset link opens in recovery mode → route to the reset screen.
+  useEffect(() => tokens.onPasswordRecovery(() => router.navigate({ name: 'reset' })), []);
+
   // Boundary-gated update application (spec §7 / Global Constraint).
   useEffect(() => {
     if (!update.ready || update.applying || !canApplyUpdate(gate)) return;
@@ -82,6 +86,8 @@ export function App() {
         return <Queue format={route.format} createSocket={queueSocket} navigate={router.navigate} saveSession={saveSession} />;
       case 'profile':
         return <Profile api={api} tokens={tokens} navigate={router.navigate} />;
+      case 'reset':
+        return <ResetPassword tokens={tokens} navigate={router.navigate} />;
       case 'how':
         return <HowToPlay navigate={router.navigate} />;
       case 'home':

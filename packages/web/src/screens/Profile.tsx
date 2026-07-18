@@ -54,6 +54,16 @@ export function Profile({ api, tokens, navigate }: ProfileProps) {
     setMeVersion((v) => v + 1);
   };
 
+  const forgotPassword = async (): Promise<void> => {
+    const email = signinEmail.trim();
+    if (email.length === 0) {
+      setNotice('Enter your email above, then tap “Forgot password”.');
+      return;
+    }
+    const r = await tokens.signIn.resetPassword(email);
+    setNotice(r.ok ? 'Check your email for a link to reset your password.' : (r.message ?? 'Could not send the reset email.'));
+  };
+
   const saveHandle = async (): Promise<void> => {
     const r = await tokens.upgrade.setHandle(handle.trim());
     setNotice(r.ok ? 'Handle saved — it applies from your next game.' : (r.message ?? 'Could not save the handle.'));
@@ -215,6 +225,9 @@ export function Profile({ api, tokens, navigate }: ProfileProps) {
                 onClick={() => void signIn()}
               >
                 Sign in
+              </button>
+              <button class="btn ghost" data-testid="forgot-password" onClick={() => void forgotPassword()}>
+                Forgot password?
               </button>
             </section>
           )}

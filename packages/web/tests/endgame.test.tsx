@@ -135,7 +135,9 @@ const guestTokens: TokenProvider = {
   getHandle: async () => 'You',
   rename: async () => ({ ok: false }),
   upgrade: { available: false, withEmail: async () => ({ ok: false }), setHandle: async () => ({ ok: false }) },
-  signIn: { available: false, withEmail: async () => ({ ok: false }) },
+  signIn: { available: false, withEmail: async () => ({ ok: false }), resetPassword: async () => ({ ok: false }) },
+  onPasswordRecovery: () => () => undefined,
+  setNewPassword: async () => ({ ok: false }),
   signOut: async () => undefined,
 };
 
