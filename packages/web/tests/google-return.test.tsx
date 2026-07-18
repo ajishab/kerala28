@@ -85,6 +85,15 @@ it('a collision return consumes the stale "link" marker so a later SIGNED_IN nev
   expect(screen.queryByText(/carried over/)).toBeNull();
 });
 
+it('a "switch" collision (the fallback sign-in ALSO failed) shows a terminal message, not the looping prompt', async () => {
+  sessionStorage.setItem(GOOGLE_PENDING_KEY, 'switch'); // the fallback "Sign in with Google" was armed
+  location.hash = '#error=invalid_request&error_code=email_exists&error_description=x';
+  render(<App />);
+  expect(await screen.findByText(/email & password account/)).toBeTruthy(); // terminal guidance
+  expect(screen.queryByText(/already registered/)).toBeNull(); // NOT the prompt again → no loop
+  expect(sessionStorage.getItem(GOOGLE_PENDING_KEY)).toBeNull();
+});
+
 it('no pending marker → a bare SIGNED_IN never banners (first-visit anonymous sign-in)', async () => {
   render(<App />);
   await vi.waitFor(() => expect(h.fire).not.toBeNull());

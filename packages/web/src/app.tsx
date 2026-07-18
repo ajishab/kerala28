@@ -82,12 +82,18 @@ export function App() {
   // choose the copy and the hygiene (the auth event can't tell them apart).
   useEffect(() => {
     if (googleReturnError(location.hash, location.search) !== null) {
-      // Collision: the link failed, so consume the stale 'link' marker now —
-      // otherwise a later SIGNED_IN (the fallback sign-in, or a refresh) would
-      // spuriously banner "record carried over". doGoogleSignIn re-arms 'switch'.
+      // Collision. Read the marker BEFORE consuming it: 'switch' means the
+      // fallback sign-in ALSO collided — Google can't resolve this email (it's
+      // tied to an email+password account), so DON'T re-prompt (that loops) —
+      // give a terminal instruction. 'link' (or none) → offer the sign-in fallback.
+      const pending = sessionStorage.getItem(GOOGLE_PENDING_KEY);
       sessionStorage.removeItem(GOOGLE_PENDING_KEY);
-      setGoogleExists(true);
       history.replaceState(null, '', location.pathname); // strip so a reload doesn't re-prompt
+      if (pending === 'switch') {
+        setGoogleNotice('That email already has an email & password account — sign in with those on the Sign in page.');
+      } else {
+        setGoogleExists(true);
+      }
     }
     return tokens.onGoogleReturn(() => {
       const pending = sessionStorage.getItem(GOOGLE_PENDING_KEY);
