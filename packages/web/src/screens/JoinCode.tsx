@@ -5,9 +5,10 @@ import type { Session } from '../session';
 export interface JoinCodeProps {
   api: Api;
   onJoined(s: Session): void;
+  onTakeover(code: string): void;
 }
 
-export function JoinCode({ api, onJoined }: JoinCodeProps) {
+export function JoinCode({ api, onJoined, onTakeover }: JoinCodeProps) {
   const [code, setCode] = useState('');
   const [error, setError] = useState<ApiErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
@@ -19,8 +20,9 @@ export function JoinCode({ api, onJoined }: JoinCodeProps) {
     setError(null);
     const r = await api.joinTable(trimmed);
     setBusy(false);
-    if (r.ok) onJoined({ tableId: r.value.tableId, seat: r.value.seat });
-    else setError(r.error);
+    if (!r.ok) { setError(r.error); return; }
+    if (r.value.kind === 'takeover') { onTakeover(trimmed); return; }
+    onJoined({ tableId: r.value.tableId, seat: r.value.seat });
   };
 
   return (

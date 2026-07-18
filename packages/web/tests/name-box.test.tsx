@@ -88,7 +88,8 @@ describe('TokenProvider.rename — supabase path (claim write + forced refresh)'
 function stubApi(over: Partial<Api> = {}): Api {
   return {
     createTable: vi.fn(async () => ({ ok: true as const, value: { tableId: 'ZZTOP1', seat: 0 as const } })),
-    joinTable: vi.fn(async () => ({ ok: true as const, value: { tableId: 'ZZTOP1', seat: 0 as const } })),
+    joinTable: vi.fn(async () => ({ ok: true as const, value: { kind: 'seated' as const, tableId: 'ZZTOP1', seat: 0 as const } })),
+    takeover: vi.fn(async () => ({ ok: true as const, value: { tableId: 'ZZTOP1', seat: 0 as const } })),
     fillBots: vi.fn(async () => ({ ok: true as const, value: { filled: 3 } })),
     resignTable: vi.fn(async () => ({ ok: false as const, error: 'unknown' as const })),
     getMe: vi.fn(async () => ({

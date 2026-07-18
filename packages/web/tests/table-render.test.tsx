@@ -252,6 +252,18 @@ describe('pre-game waiting panel', () => {
     (screen.getByTestId('fill-bots') as HTMLButtonElement).click();
     expect(onFillBots).toHaveBeenCalled();
   });
+
+  it('ticking "let friends join late" passes allowLateJoin=true to fillBots', async () => {
+    const { fireEvent } = await import('@testing-library/preact');
+    const onFillBots = vi.fn();
+    renderTable(
+      { view: null, seats: mkSeats([{ seat: 2, occupied: false, handle: 'open' }, { seat: 3, occupied: false, handle: 'open' }]) },
+      { onFillBots },
+    );
+    fireEvent.click(screen.getByTestId('allow-late-join').querySelector('input')!);
+    (screen.getByTestId('fill-bots') as HTMLButtonElement).click();
+    expect(onFillBots).toHaveBeenCalledWith(true);
+  });
 });
 
 describe('bot/away chips', () => {

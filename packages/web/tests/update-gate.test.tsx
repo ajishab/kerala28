@@ -41,7 +41,8 @@ const tokens: TokenProvider = {
 function stubApi(): Api {
   return {
     createTable: vi.fn(async () => ({ ok: true as const, value: { tableId: 'NEXT77', seat: 0 as const } })),
-    joinTable: vi.fn(async () => ({ ok: true as const, value: { tableId: 'ABC234', seat: 0 as const } })),
+    joinTable: vi.fn(async () => ({ ok: true as const, value: { kind: 'seated' as const, tableId: 'ABC234', seat: 0 as const } })),
+    takeover: vi.fn(async () => ({ ok: true as const, value: { tableId: 'ABC234', seat: 0 as const } })),
     fillBots: vi.fn(async () => ({ ok: true as const, value: { filled: 3 } })),
     resignTable: vi.fn(async () => ({ ok: false as const, error: 'unknown' as const })),
     getMe: vi.fn(async () => ({

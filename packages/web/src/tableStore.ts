@@ -52,6 +52,9 @@ export interface EmoteCue {
 export interface ToastItem {
   id: number;
   code: string;
+  /** Composed dynamic copy (e.g. a takeover banner with names). When present,
+   *  Toasts renders this instead of errorCopy(code). */
+  text?: string;
 }
 
 export type ConnPhase = 'connecting' | 'open' | 'reconnecting' | 'replaced' | 'closed';
@@ -260,6 +263,16 @@ function applyMsg(s: TableUiState, msg: ServerMsg, at: number): TableUiState {
     }
     case 'rematch':
       return { ...s, protocolSkew, rematchTableId: msg.tableId };
+    case 'notice':
+      // R-notify: a transient all-players banner in the toast lane. view/seats/
+      // legal/pending untouched (the paired `seats` broadcast already updated
+      // the seat). Auto-expires via the existing toastExpired path.
+      return {
+        ...s,
+        protocolSkew,
+        toasts: [...s.toasts, { id: s.nextId, code: 'takeover', text: `${msg.handle} took over ${msg.prevHandle}’s seat` }],
+        nextId: s.nextId + 1,
+      };
   }
 }
 

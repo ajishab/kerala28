@@ -90,6 +90,7 @@ export function Home({ api, tokens, navigate, session, saveSession }: HomeProps)
           saveSession(s);
           navigate({ name: 'table', code: s.tableId });
         }}
+        onTakeover={(c) => navigate({ name: 'table', code: c })}
       />
 
       {!showFormats && (

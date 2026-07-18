@@ -21,7 +21,7 @@ export function Toasts({ toasts, onExpire }: ToastsProps) {
     <div class="toasts" role="status">
       {toasts.map((t) => (
         <div key={t.id} class="toast">
-          {errorCopy(t.code)}
+          {t.text ?? errorCopy(t.code)}
         </div>
       ))}
     </div>

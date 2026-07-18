@@ -1,6 +1,6 @@
 import type { Move, Seat } from '@kerala28/engine';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { apiErrorCopy, type Api, type ApiErrorCode } from '../api';
+import { apiErrorCopy, type Api, type ApiErrorCode, type TakeableSeat } from '../api';
 import type { TokenProvider } from '../auth';
 import { isFormat, type Format } from '../format';
 import { clientEmote, clientMove, clientRematch, type EmoteKind } from '../protocol';
@@ -58,6 +58,7 @@ export function Table(props: TableProps) {
   };
   const sockRef = useRef<GameSocket | null>(null);
   const [joinError, setJoinError] = useState<ApiErrorCode | null>(null);
+  const [takeover, setTakeover] = useState<{ tableId: string; seats: TakeableSeat[] } | null>(null);
   const [anonForPrompt, setAnonForPrompt] = useState<boolean | null>(null);
   const [saveDismissed, setSaveDismissed] = useState(() => localStorage.getItem(SAVE_PROMPT_KEY) !== null);
   // A saved session whose seat was resigned from ANOTHER device: the socket
@@ -117,8 +118,37 @@ export function Table(props: TableProps) {
       setJoinError(joined.error);
       return;
     }
+    if (joined.value.kind === 'takeover') {
+      setTakeover({ tableId: joined.value.tableId, seats: joined.value.seats });
+      return;
+    }
     saveSession({ tableId: joined.value.tableId, seat: joined.value.seat });
     setNeedsJoin(false); // effect above connects the socket
+  };
+
+  const takeSeat = async (seat: Seat): Promise<void> => {
+    setJoinError(null);
+    const r = await api.takeover(code, seat);
+    if (!r.ok) {
+      setJoinError(r.error); // 'seat_taken' → re-pick
+      const re = await api.joinTable(code); // refresh the takeable list
+      if (!re.ok) {
+        // (C) the refresh itself failed (e.g. every bot seat is now human → table_full):
+        // drop the stale picker with its dead buttons and surface the closed-gate copy.
+        setTakeover(null);
+        setJoinError(re.error);
+      } else if (re.value.kind === 'takeover') {
+        setTakeover({ tableId: re.value.tableId, seats: re.value.seats });
+      } else {
+        setTakeover(null);
+        saveSession({ tableId: re.value.tableId, seat: re.value.seat });
+        setNeedsJoin(false);
+      }
+      return;
+    }
+    saveSession({ tableId: r.value.tableId, seat: r.value.seat });
+    setTakeover(null);
+    setNeedsJoin(false); // the socket effect mounts; the seat's hand is already dealt
   };
 
   const state = useStore(store);
@@ -236,15 +266,36 @@ export function Table(props: TableProps) {
     return (
       <main class="screen table-screen">
         <div class="join-gate" data-testid="join-gate">
-          <h2>Join table {code}</h2>
-          <NameBox api={api} tokens={tokens} />
-          <p class="muted">Your name is fixed for this table once you sit down.</p>
-          <button class="btn primary big" data-testid="join-go" onClick={() => void join()}>
-            Join game
-          </button>
-          <button class="btn ghost" onClick={() => navigate({ name: 'home' })}>
-            Home
-          </button>
+          {takeover !== null ? (
+            <div data-testid="takeover-picker">
+              <h2>This game’s already started — pick a seat to take over</h2>
+              {takeover.seats.map((s) => (
+                <button
+                  key={s.seat}
+                  class="btn primary big"
+                  data-testid={`take-seat-${s.seat}`}
+                  onClick={() => void takeSeat(s.seat)}
+                >
+                  Take {s.handle}’s seat
+                </button>
+              ))}
+              <button class="btn ghost" onClick={() => navigate({ name: 'home' })}>
+                Home
+              </button>
+            </div>
+          ) : (
+            <>
+              <h2>Join table {code}</h2>
+              <NameBox api={api} tokens={tokens} />
+              <p class="muted">Your name is fixed for this table once you sit down.</p>
+              <button class="btn primary big" data-testid="join-go" onClick={() => void join()}>
+                Join game
+              </button>
+              <button class="btn ghost" onClick={() => navigate({ name: 'home' })}>
+                Home
+              </button>
+            </>
+          )}
           {joinError !== null && (
             <p class="error" role="alert">
               {apiErrorCopy(joinError)}
@@ -262,7 +313,7 @@ export function Table(props: TableProps) {
       onMove={sendMove}
       onSendEmote={sendEmote}
       onEmoteDone={(id) => dispatch({ kind: 'emoteDone', id })}
-      onFillBots={() => void props.api.fillBots(code)}
+      onFillBots={(allowLateJoin) => void props.api.fillBots(code, allowLateJoin)}
       onLeave={() => navigate({ name: 'home' })}
       onResign={resignAndHome}
       onTakeOver={() => sockRef.current?.reconnectNow()}
@@ -291,7 +342,7 @@ export interface TableViewProps {
   onMove(move: Move): void;
   onSendEmote(kind: EmoteKind): boolean;
   onEmoteDone(id: number): void;
-  onFillBots(): void;
+  onFillBots(allowLateJoin: boolean): void;
   onLeave(): void;
   onResign(): Promise<string | null>;
   onTakeOver(): void;

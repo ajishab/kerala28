@@ -42,7 +42,8 @@ export type ServerMsg =
   | { type: 'matched'; v: number; tableId: string; seat: Seat }
   | { type: 'pong'; v: number }
   | { type: 'emote'; v: number; seat: Seat; kind: EmoteKind }
-  | { type: 'rematch'; v: number; tableId: string };
+  | { type: 'rematch'; v: number; tableId: string }
+  | { type: 'notice'; v: number; seat: Seat; handle: string; prevHandle: string };
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
 const isSeat = (x: unknown): x is Seat => x === 0 || x === 1 || x === 2 || x === 3;
@@ -87,6 +88,10 @@ export function parseServerMsg(data: unknown): ServerMsg | null {
       return isSeat(raw.seat) && isEmoteKind(raw.kind) ? (raw as unknown as ServerMsg) : null;
     case 'rematch':
       return typeof raw.tableId === 'string' ? (raw as unknown as ServerMsg) : null;
+    case 'notice':
+      return isSeat(raw.seat) && typeof raw.handle === 'string' && typeof raw.prevHandle === 'string'
+        ? (raw as unknown as ServerMsg)
+        : null;
     default:
       return null;
   }

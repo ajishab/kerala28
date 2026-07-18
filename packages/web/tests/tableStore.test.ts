@@ -116,6 +116,16 @@ describe('L4 pending-move lifecycle', () => {
     expect(s.toasts).toEqual([{ id: s.toasts[0]!.id, code: 'must_follow_suit' }]);
   });
 
+  it('a notice folds into the toasts lane with composed text', () => {
+    let s = boot();
+    s = reduceTable(s, msg(stateMsg(playingView(), playingLegal)));
+    s = reduceTable(s, msg({ type: 'notice', v: 1, seat: 1, handle: 'Late', prevHandle: 'Bot' }));
+    expect(s.toasts).toEqual([{ id: s.toasts[0]!.id, code: 'takeover', text: 'Late took over Bot’s seat' }]);
+    // expires via the existing toastExpired path
+    s = reduceTable(s, { kind: 'toastExpired', id: s.toasts[0]!.id });
+    expect(s.toasts).toEqual([]);
+  });
+
   it('reconnecting and open transitions clear pending (in-flight frames are gone)', () => {
     let s = boot();
     s = reduceTable(s, msg(stateMsg(playingView(), playingLegal)));

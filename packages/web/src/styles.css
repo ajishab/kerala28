@@ -651,6 +651,9 @@ h1, h2 { margin: 0.2em 0; }
 /* ===== join gate / waiting / end / profile / tutorial ===== */
 .join-gate { display: flex; flex-direction: column; gap: 12px; margin: auto 0; text-align: center; align-items: center; }
 .waiting-panel { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: auto 0; }
+/* Late-join opt-in row (R1) — a comfortable tap target for the checkbox label */
+.waiting-panel .check { display: flex; align-items: center; gap: 8px; min-height: 44px; text-align: left; }
+.waiting-panel .check input { width: 22px; height: 22px; }
 .table-code { font-size: 2.4rem; letter-spacing: 0.3em; font-weight: 800; color: var(--glow); margin: 0; }
 .joined-list { list-style: none; padding: 0; margin: 0; text-align: center; }
 .save-stats { border-top: 1px solid var(--chrome-line-strong); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }

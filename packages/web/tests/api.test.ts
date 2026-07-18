@@ -62,7 +62,7 @@ describe('happy paths + bearer attach', () => {
       { status: 200, body: { playerId: 'p', handle: 'H', isAnonymous: true, records: [], ratings: [] } },
     ]);
     const api = createApi(CFG, stubTokens(), fn);
-    expect(await api.joinTable('KJ8M2P')).toEqual({ ok: true, value: { seat: 2, tableId: 'KJ8M2P' } });
+    expect(await api.joinTable('KJ8M2P')).toEqual({ ok: true, value: { kind: 'seated', tableId: 'KJ8M2P', seat: 2 } });
     expect(await api.fillBots('KJ8M2P')).toEqual({ ok: true, value: { filled: 3 } });
     const me = await api.getMe();
     expect(me.ok && me.value.handle).toBe('H');
@@ -112,7 +112,7 @@ describe('401 handling', () => {
       { status: 200, body: { seat: 1, tableId: 'T' } },
     ]);
     const api = createApi(CFG, tokens, fn);
-    expect(await api.joinTable('T')).toEqual({ ok: true, value: { seat: 1, tableId: 'T' } });
+    expect(await api.joinTable('T')).toEqual({ ok: true, value: { kind: 'seated', tableId: 'T', seat: 1 } });
     expect(tokens.onUnauthorized).toHaveBeenCalledTimes(1);
     expect((fetches[1]!.init?.headers as Record<string, string>).authorization).toBe('Bearer fresh');
   });
@@ -144,10 +144,37 @@ describe('resignTable', () => {
   });
 });
 
+describe('late-join surface', () => {
+  it('joinTable normalizes a takeover-available body', async () => {
+    const { fn } = stubFetch([{ status: 200, body: { takeover: true, tableId: 'KJ8M2P', seats: [{ seat: 1, handle: 'Bot' }] } }]);
+    const api = createApi(CFG, stubTokens(), fn);
+    expect(await api.joinTable('KJ8M2P')).toEqual({
+      ok: true, value: { kind: 'takeover', tableId: 'KJ8M2P', seats: [{ seat: 1, handle: 'Bot' }] },
+    });
+  });
+
+  it('takeover posts ?seat=<n> and maps seat_taken', async () => {
+    const { fn, calls } = stubFetch([{ status: 200, body: { ok: true, tableId: 'KJ8M2P', seat: 2 } }]);
+    const api = createApi(CFG, stubTokens(), fn);
+    expect(await api.takeover('KJ8M2P', 2)).toEqual({ ok: true, value: { ok: true, tableId: 'KJ8M2P', seat: 2 } });
+    expect(calls[0]!.url).toBe('https://srv.test/api/tables/KJ8M2P/takeover?seat=2');
+    expect(calls[0]!.init?.method).toBe('POST');
+    const { fn: fn2 } = stubFetch([{ status: 409, body: { error: 'seat_taken' } }]);
+    expect(await createApi(CFG, stubTokens(), fn2).takeover('X', 1)).toEqual({ ok: false, error: 'seat_taken' });
+  });
+
+  it('fillBots threads allowLateJoin as a query flag', async () => {
+    const { fn, calls } = stubFetch([{ status: 200, body: { ok: true, filled: 3 } }]);
+    const api = createApi(CFG, stubTokens(), fn);
+    expect(await api.fillBots('KJ8M2P', true)).toEqual({ ok: true, value: { filled: 3 } });
+    expect(calls[0]!.url).toBe('https://srv.test/api/tables/KJ8M2P/fill-bots?allowLateJoin=1');
+  });
+});
+
 describe('apiErrorCopy', () => {
   it('has human copy for every ApiErrorCode', () => {
     const codes: ApiErrorCode[] = [
-      'bad_format', 'bad_body', 'no_such_table', 'table_full', 'not_seated',
+      'bad_format', 'bad_body', 'no_such_table', 'table_full', 'not_seated', 'seat_taken',
       'rate_limited', 'create_failed', 'resigned', 'unauthorized', 'network', 'unknown',
     ];
     for (const c of codes) expect(apiErrorCopy(c).length).toBeGreaterThan(8);

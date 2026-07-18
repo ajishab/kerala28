@@ -5,7 +5,7 @@ import { shareInvite, type ShareOutcome } from '../share';
 export interface WaitingPanelProps {
   code: string;
   seats: SeatInfo[] | null;
-  onFillBots(): void;
+  onFillBots(allowLateJoin: boolean): void;
   onLeave(): void;
   /** Injectable for tests; defaults to the real share/copy chain. */
   share?: (url: string) => Promise<ShareOutcome>;
@@ -17,6 +17,7 @@ export interface WaitingPanelProps {
  *  a "Link copied!" confirmation elsewhere. */
 export function WaitingPanel({ code, seats, onFillBots, onLeave, share = shareInvite }: WaitingPanelProps) {
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [allowLateJoin, setAllowLateJoin] = useState(false);
   const invite = async (): Promise<void> => {
     const url = `${location.origin}/#/t/${code}`;
     const outcome = await share(url);
@@ -48,7 +49,15 @@ export function WaitingPanel({ code, seats, onFillBots, onLeave, share = shareIn
         ))}
         {joined.length === 0 && <li class="muted">Just you so far…</li>}
       </ul>
-      <button class="btn primary" data-testid="fill-bots" onClick={onFillBots}>
+      <label class="check" data-testid="allow-late-join">
+        <input
+          type="checkbox"
+          checked={allowLateJoin}
+          onChange={(e) => setAllowLateJoin((e.target as HTMLInputElement).checked)}
+        />
+        Let friends join late &amp; take a bot seat
+      </label>
+      <button class="btn primary" data-testid="fill-bots" onClick={() => onFillBots(allowLateJoin)}>
         Fill with bots &amp; start
       </button>
       <button class="btn ghost" onClick={onLeave}>

@@ -40,6 +40,10 @@ describe('parseServerMsg accepts all six variants', () => {
     const m = parseServerMsg(frame({ type: 'rematch', v: 1, tableId: 'abc-123' }));
     expect(m).toEqual({ type: 'rematch', v: 1, tableId: 'abc-123' });
   });
+  it('notice', () => {
+    const m = parseServerMsg(frame({ type: 'notice', v: 1, seat: 1, handle: 'Late', prevHandle: 'Bot' }));
+    expect(m).toEqual({ type: 'notice', v: 1, seat: 1, handle: 'Late', prevHandle: 'Bot' });
+  });
 });
 
 describe('parseServerMsg rejects garbage', () => {
@@ -60,6 +64,8 @@ describe('parseServerMsg rejects garbage', () => {
     ['emote with a bad seat', frame({ type: 'emote', v: 1, seat: 9, kind: 'clap' })],
     ['emote without a kind', frame({ type: 'emote', v: 1, seat: 2 })],
     ['rematch without tableId', frame({ type: 'rematch', v: 1 })],
+    ['notice with a bad seat', frame({ type: 'notice', v: 1, seat: 9, handle: 'Late', prevHandle: 'Bot' })],
+    ['notice missing prevHandle', frame({ type: 'notice', v: 1, seat: 1, handle: 'Late' })],
   ])('%s → null', (_name, data) => {
     expect(parseServerMsg(data)).toBeNull();
   });
