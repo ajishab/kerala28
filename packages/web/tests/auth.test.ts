@@ -506,11 +506,17 @@ describe('supabase path', () => {
 });
 
 describe('googleReturnError — OAuth return classification', () => {
-  it('detects identity_already_exists in the hash and in the query; null otherwise', () => {
+  it('detects the whole already-registered family (identity_already_exists / email_exists / user_already_exists) in hash or query; null otherwise', () => {
     expect(
       googleReturnError('#error=server_error&error_code=identity_already_exists&error_description=x', ''),
-    ).toBe('identity_already_exists');
-    expect(googleReturnError('', '?error=server_error&error_code=identity_already_exists')).toBe('identity_already_exists');
+    ).toBe('already_exists');
+    expect(googleReturnError('', '?error=server_error&error_code=identity_already_exists')).toBe('already_exists');
+    // The real code Supabase returned in production when the Google email already
+    // had an email+password account:
+    expect(googleReturnError('#error=invalid_request&error_code=email_exists&error_description=x', '')).toBe('already_exists');
+    expect(googleReturnError('', '?error=invalid_request&error_code=email_exists')).toBe('already_exists');
+    expect(googleReturnError('', '?error_code=user_already_exists')).toBe('already_exists');
+    expect(googleReturnError('#error=server_error&error_code=access_denied', '')).toBeNull(); // other errors don't trigger the fallback
     expect(googleReturnError('#access_token=abc&token_type=bearer', '')).toBeNull();
     expect(googleReturnError('', '')).toBeNull();
   });

@@ -19,15 +19,21 @@ export const GUEST_KEY = 'k28.guest.v1';
  *  the auth event — is the ONLY honest signal of link-vs-switch. */
 export const GOOGLE_PENDING_KEY = 'k28.google.pending';
 
+/** The Supabase error codes that all mean "this Google account is already tied to
+ *  a Kerala28 account" — linkIdentity reports `identity_already_exists` when the
+ *  Google identity is on another user, and `email_exists`/`user_already_exists`
+ *  when the account collides by email (e.g. an email+password account made with
+ *  the same address). All three take the same fallback: sign into that account. */
+const OAUTH_EXISTS_CODES = new Set(['identity_already_exists', 'email_exists', 'user_already_exists']);
+
 /** Classify an OAuth (Continue-with-Google) return from the URL. Supabase leaves
  *  the already-exists collision in the redirect's error params (hash for
  *  implicit-style returns, query for PKCE); detectSessionInUrl consumes only
  *  SUCCESS tokens, so this is the honest, deterministic signal for the fallback. */
-export function googleReturnError(hash: string, search: string): 'identity_already_exists' | null {
+export function googleReturnError(hash: string, search: string): 'already_exists' | null {
   for (const raw of [hash.replace(/^#/, ''), search.replace(/^\?/, '')]) {
-    if (new URLSearchParams(raw).get('error_code') === 'identity_already_exists') {
-      return 'identity_already_exists';
-    }
+    const code = new URLSearchParams(raw).get('error_code');
+    if (code !== null && OAUTH_EXISTS_CODES.has(code)) return 'already_exists';
   }
   return null;
 }
