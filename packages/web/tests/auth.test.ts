@@ -243,6 +243,46 @@ describe('supabase path', () => {
     expect(await p.getHandle()).toBe('Ajish');
   });
 
+  it('upgrade retries email-only when the password is already set (fixes the stuck resubmit)', async () => {
+    // A prior attempt already set the password, but the email change awaited
+    // confirmation. Resubmitting the same password makes Supabase reject the
+    // WHOLE call with same_password, so the email confirmation never re-sends.
+    // The upgrade must fall back to an email-only update and succeed.
+    const calls: Array<{ email?: string; password?: string }> = [];
+    const client: SupabaseLike = {
+      auth: {
+        getSession: async () => ({ data: { session: { access_token: 'jwt', user: { user_metadata: {} } } } }),
+        signInAnonymously: async () => ({ data: { session: { access_token: 'jwt' } }, error: null }),
+        refreshSession: async () => ({ data: { session: { access_token: 'jwt' } }, error: null }),
+        updateUser: async (attrs) => {
+          calls.push(attrs);
+          if (attrs.password !== undefined) {
+            return { error: { message: 'New password should be different from the old password.', code: 'same_password', status: 422 } };
+          }
+          return { error: null };
+        },
+        signInWithPassword: async () => ({ data: { session: null }, error: null }),
+        signOut: async () => ({ error: null }),
+      },
+    };
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => client });
+    const r = await p.upgrade.withEmail('new@acct.com', 'password1');
+    expect(r.ok).toBe(true);
+    expect(calls).toEqual([{ email: 'new@acct.com', password: 'password1' }, { email: 'new@acct.com' }]); // fell back to email-only
+  });
+
+  it('upgrade maps errors to honest copy — never the raw Supabase message', async () => {
+    const fake = fakeSupabase({ startSignedIn: true });
+    fake.client.auth.updateUser = async () => ({
+      error: { message: 'A user with this email address has already been registered', code: 'email_exists', status: 422 },
+    });
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => fake.client });
+    const r = await p.upgrade.withEmail('taken@acct.com', 'password1');
+    expect(r.ok).toBe(false);
+    expect(r.message).toMatch(/already has an account/);
+    expect(r.message).not.toMatch(/registered/); // not the raw Supabase text
+  });
+
   it('upgrade seam: withEmail and setHandle call updateUser (sub is preserved by Supabase)', async () => {
     const { client, counters } = fakeSupabase({ startSignedIn: true });
     const p = createTokenProvider(SB_CFG, { loadSupabase: async () => client });

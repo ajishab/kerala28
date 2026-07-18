@@ -31,6 +31,28 @@ function signInErrorCopy(error: { message: string; status?: number; code?: strin
   return 'Could not sign you in — try again.';
 }
 
+/** True when updateUser rejected because the new password equals the current
+ *  one — Supabase's `same_password`. Hit when a guest re-submits the upgrade
+ *  after a prior attempt already set the password (the email change was still
+ *  awaiting confirmation), which otherwise aborts the whole call. */
+function isSamePassword(error: { message: string; code?: string } | null): boolean {
+  return error?.code === 'same_password' || /different from the old/i.test(error?.message ?? '');
+}
+
+/** Honest copy for account-upgrade failures (never the raw Supabase message). */
+function upgradeErrorCopy(error: { message: string; code?: string; status?: number } | null): string {
+  const code = error?.code;
+  if (code === 'email_exists' || code === 'user_already_exists') {
+    return 'That email already has an account — sign in with it instead.';
+  }
+  if (code === 'weak_password') return 'Pick a stronger password — at least 8 characters.';
+  if (code === 'validation_failed') return 'Check the email address and try again.';
+  if (error?.status === 429 || code === 'over_email_send_rate_limit' || code === 'over_request_rate_limit') {
+    return 'Too many attempts — wait a minute and try again.';
+  }
+  return 'Could not save the account — try again.';
+}
+
 export interface StorageLike {
   getItem(k: string): string | null;
   setItem(k: string, v: string): void;
@@ -57,7 +79,7 @@ export interface SupabaseLike {
       email?: string;
       password?: string;
       data?: Record<string, unknown>;
-    }): Promise<{ error: { message: string } | null }>;
+    }): Promise<{ error: { message: string; code?: string; status?: number } | null }>;
     signInWithPassword(credentials: { email: string; password: string }): Promise<{
       data: { session: { access_token: string } | null };
       error: { message: string; status?: number; code?: string } | null;
@@ -308,8 +330,17 @@ function supabaseProvider(cfg: AppConfig, load: (url: string, key: string) => Pr
       available: true,
       async withEmail(email, password) {
         const c = await client();
-        const { error } = await c.auth.updateUser({ email, password });
-        return error !== null ? { ok: false, message: error.message } : { ok: true };
+        const first = await c.auth.updateUser({ email, password });
+        if (first.error === null) return { ok: true };
+        // A re-submit after the password was already set on a prior attempt:
+        // Supabase rejects the WHOLE call with same_password, so the email
+        // change (and its confirmation) never lands. Retry email-only so the
+        // upgrade completes and the confirmation re-sends.
+        if (isSamePassword(first.error)) {
+          const retry = await c.auth.updateUser({ email });
+          return retry.error === null ? { ok: true } : { ok: false, message: upgradeErrorCopy(retry.error) };
+        }
+        return { ok: false, message: upgradeErrorCopy(first.error) };
       },
       setHandle: writeHandle,
     },

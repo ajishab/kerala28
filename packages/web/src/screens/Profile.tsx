@@ -63,7 +63,7 @@ export function Profile({ api, tokens, navigate }: ProfileProps) {
     const r = await tokens.upgrade.withEmail(email.trim(), password);
     setNotice(
       r.ok
-        ? 'Account saved — same identity, your record carries over.'
+        ? 'Check your email and tap the link to finish — your record carries over to the account.'
         : (r.message ?? 'Could not save the account.'),
     );
   };
