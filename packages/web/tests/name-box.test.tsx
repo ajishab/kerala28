@@ -198,6 +198,11 @@ describe('NameBox — guest sign-in block (R4)', () => {
     ...stubTokens(rename),
     kind: 'supabase' as const,
     signIn: { available: true, withEmail: vi.fn(async () => ({ ok: false })), resetPassword: vi.fn(async () => ({ ok: true })) },
+    continueWithGoogle: {
+      available: true,
+      start: vi.fn(async () => ({ ok: true as const })),
+      signInWithGoogle: vi.fn(async () => ({ ok: true as const })),
+    },
   });
 
   it('for an anonymous guest on a sign-in-capable build, renders sign-in link -> guest caption -> Name, in order', async () => {
@@ -226,6 +231,25 @@ describe('NameBox — guest sign-in block (R4)', () => {
     await screen.findByTestId('name-box');
     expect(screen.queryByTestId('signin-link')).toBeNull();
     expect(screen.queryByTestId('guest-caption')).toBeNull();
+  });
+
+  it('renders Continue with Google in the Home identity block; a tap calls start', async () => {
+    const tokens = signinTokens();
+    render(<NameBox api={stubApi()} tokens={tokens} onSignIn={vi.fn()} />);
+    await screen.findByTestId('name-box');
+    const btn = screen.getByTestId('continue-google');
+    act(() => btn.click());
+    await waitFor(() => expect(tokens.continueWithGoogle.start).toHaveBeenCalled());
+  });
+
+  it('omits Continue with Google at the join gate (no onSignIn) and on the guest-only build', async () => {
+    render(<NameBox api={stubApi()} tokens={signinTokens()} />); // no onSignIn → join gate
+    await screen.findByTestId('name-box');
+    expect(screen.queryByTestId('continue-google')).toBeNull();
+
+    render(<NameBox api={stubApi()} tokens={stubTokens()} onSignIn={vi.fn()} />); // guest-only build
+    await screen.findAllByTestId('name-box');
+    expect(screen.queryByTestId('continue-google')).toBeNull();
   });
 });
 

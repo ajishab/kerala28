@@ -131,6 +131,17 @@ h1, h2 { margin: 0.2em 0; }
 .btn.danger { background: var(--danger); border-color: var(--danger); font-weight: 700; }
 .btn.ghost { background: transparent; border-color: transparent; text-decoration: underline; box-shadow: none; }
 .btn.big { font-size: 1.3rem; padding: 16px; }
+/* Continue with Google — Google branding (white chrome, 4-color G), inline SVG
+   only (no asset dep). min-height 44px is inherited from .btn (tap-target law). */
+.btn.google {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  background: #fff; color: #1f1f1f; border-color: #dadce0; text-decoration: none; font-weight: 600;
+}
+.btn.google:not(:disabled):active { background: #f7f8f8; }
+.btn.google .g-logo { flex-shrink: 0; }
+.google-continue { display: flex; flex-direction: column; gap: 6px; }
+/* return-time already-exists prompt (mirrors the sign-out confirm strip) */
+.google-exists { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
 /* CALL TRUMP — loudest object on screen; the app's ONLY looping animation */
 .btn.accent {
   position: relative;

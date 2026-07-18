@@ -166,6 +166,27 @@ describe('Profile', () => {
     expect(await screen.findByTestId('signin-form')).toBeTruthy();
   });
 
+  it('Continue with Google shows only for anonymous users when the seam is available; tapping calls start', async () => {
+    // available:false → hidden even for an anonymous user
+    render(<Profile api={apiOk({ isAnonymous: true })} tokens={tokensWith(true, { googleAvailable: false })} navigate={vi.fn()} />);
+    await screen.findByTestId('records');
+    expect(screen.queryByTestId('continue-google')).toBeNull();
+
+    // available:true + isAnonymous:false → hidden
+    render(<Profile api={apiOk({ isAnonymous: false })} tokens={tokensWith(true, { googleAvailable: true })} navigate={vi.fn()} />);
+    await screen.findAllByTestId('records');
+    expect(screen.queryByTestId('continue-google')).toBeNull();
+
+    // available:true + isAnonymous:true → shown, and a tap calls start()
+    const startGoogle = vi.fn(async () => ({ ok: true as const }));
+    render(
+      <Profile api={apiOk({ isAnonymous: true })} tokens={tokensWith(true, { googleAvailable: true, startGoogle })} navigate={vi.fn()} />,
+    );
+    const btn = await screen.findByTestId('continue-google');
+    act(() => btn.click());
+    await waitFor(() => expect(startGoogle).toHaveBeenCalled());
+  });
+
   it('sign-in success: calls withEmail with the trimmed email, clears the saved seat, refetches the profile', async () => {
     localStorage.setItem(SESSION_KEY, JSON.stringify({ tableId: 'ABC234', seat: 2 }));
     const withEmail = vi.fn(async () => ({ ok: true as const }));

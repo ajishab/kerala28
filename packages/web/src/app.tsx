@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'preact/hooks';
 import { createApi } from './api';
-import { createTokenProvider } from './auth';
+import { createTokenProvider, GOOGLE_PENDING_KEY, googleReturnError } from './auth';
 import { CONFIG, wsUrl } from './config';
+import { SAVE_PROMPT_KEY } from './components/MatchEnd';
 import { createRouter, type Route } from './router';
-import { loadSession, saveSession } from './session';
+import { clearSession, loadSession, saveSession } from './session';
 import { createGameSocket, type GameSocket, type SocketDeps, type WebSocketLike } from './socket';
 import { useStore } from './store';
 import { canApplyUpdate, type GateRoute } from './sw-pure';
@@ -59,6 +60,8 @@ export function App() {
   const route = useStore(router.route);
   const update = useStore(updateStore);
   const gate = useStore(gateStore);
+  const [googleNotice, setGoogleNotice] = useState<string | null>(null);
+  const [googleExists, setGoogleExists] = useState(false);
 
   // Non-table routes publish their gate state here; Table publishes its own
   // phase (it owns the view).
@@ -68,6 +71,47 @@ export function App() {
 
   // A password-reset link opens in recovery mode → route to the reset screen.
   useEffect(() => tokens.onPasswordRecovery(() => router.navigate({ name: 'reset' })), []);
+
+  // A Continue-with-Google return: success lands a session and the SDK fires a
+  // single SIGNED_IN for BOTH the carry-over link and the fallback switch (the
+  // linkIdentity OAuth return never emits USER_UPDATED). The already-exists
+  // collision comes back as URL error params (like the recovery return). Gate
+  // success on the redirect-armed pending marker so a first-visit anonymous
+  // sign-in never banners, and read the marker's VALUE — 'link' vs 'switch' — to
+  // choose the copy and the hygiene (the auth event can't tell them apart).
+  useEffect(() => {
+    if (googleReturnError(location.hash, location.search) !== null) {
+      setGoogleExists(true);
+      history.replaceState(null, '', location.pathname); // strip so a reload doesn't re-prompt
+    }
+    return tokens.onGoogleReturn(() => {
+      const pending = sessionStorage.getItem(GOOGLE_PENDING_KEY);
+      if (pending === null) return;
+      sessionStorage.removeItem(GOOGLE_PENDING_KEY);
+      if (pending === 'switch') {
+        // Fallback account switch — identity-swap hygiene (same as Profile.signIn):
+        // the prior guest seat is not this account's; clear the reconnect pointer
+        // and re-prompt the next fresh guest to save.
+        clearSession();
+        localStorage.removeItem(SAVE_PROMPT_KEY);
+        setGoogleNotice('Signed in with Google.');
+      } else {
+        // Carry-over link ('link'): sub === playerId is preserved, so the seat and
+        // record stay — do NOT clear the session; confirm the carry-over.
+        setGoogleNotice('Signed in with Google — your record carried over.');
+      }
+    });
+  }, []);
+
+  const doGoogleSignIn = async (): Promise<void> => {
+    sessionStorage.setItem(GOOGLE_PENDING_KEY, 'switch'); // the fallback is a fresh redirect → a SWITCH
+    const r = await tokens.continueWithGoogle.signInWithGoogle();
+    if (!r.ok) {
+      sessionStorage.removeItem(GOOGLE_PENDING_KEY);
+      setGoogleExists(false);
+      setGoogleNotice(r.message ?? 'Could not continue with Google — try again.');
+    }
+  };
 
   // Boundary-gated update application (spec §7 / Global Constraint).
   useEffect(() => {
@@ -103,6 +147,22 @@ export function App() {
       {update.ready && !update.applying && (
         <div class="update-pill" role="status">
           Update ready — applies after this game
+        </div>
+      )}
+      {googleExists && (
+        <div class="google-exists" role="alertdialog" aria-label="Google account already registered">
+          <p>That Google account is already registered. Sign in to it? Your current guest games stay with the guest.</p>
+          <button class="btn" data-testid="google-signin-existing" onClick={() => void doGoogleSignIn()}>
+            Sign in with Google
+          </button>
+          <button class="btn ghost" onClick={() => setGoogleExists(false)}>
+            Not now
+          </button>
+        </div>
+      )}
+      {googleNotice !== null && (
+        <div class="update-pill" role="status">
+          {googleNotice}
         </div>
       )}
       {screen}

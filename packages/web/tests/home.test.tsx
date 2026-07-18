@@ -174,10 +174,12 @@ describe('rejoin banner (G2) + navigation entries', () => {
       ...stubTokens,
       kind: 'supabase',
       signIn: { available: true, withEmail: vi.fn(async () => ({ ok: false })), resetPassword: vi.fn(async () => ({ ok: true })) },
+      continueWithGoogle: { available: true, start: vi.fn(async () => ({ ok: true })), signInWithGoogle: vi.fn(async () => ({ ok: true })) },
     };
     rerender(<Home api={anonApi()} tokens={signinTokens} navigate={navigate} session={null} saveSession={vi.fn()} />);
     const link = await screen.findByTestId('signin-link');
     expect(screen.getByTestId('guest-caption')).toBeTruthy();
+    expect(screen.getByTestId('continue-google')).toBeTruthy();
     act(() => link.click());
     expect(navigate).toHaveBeenCalledWith({ name: 'profile' });
   });
