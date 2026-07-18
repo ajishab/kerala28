@@ -141,7 +141,16 @@ h1, h2 { margin: 0.2em 0; }
 .btn.google .g-logo { flex-shrink: 0; }
 .google-continue { display: flex; flex-direction: column; gap: 6px; }
 /* return-time already-exists prompt (mirrors the sign-out confirm strip) */
-.google-exists { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+/* already-registered prompt — a contained, centered card (was an unstyled
+   full-width bar rendered inline at the top of the app). */
+.google-exists {
+  position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 23;
+  width: min(420px, calc(100vw - 24px));
+  display: flex; flex-direction: column; gap: 10px; text-align: center;
+  background: var(--chrome-1); border: 1px solid var(--kasavu-line);
+  border-radius: var(--radius-lg); padding: 16px; box-shadow: var(--elev-3);
+}
+.google-exists p { margin: 0; }
 /* CALL TRUMP — loudest object on screen; the app's ONLY looping animation */
 .btn.accent {
   position: relative;

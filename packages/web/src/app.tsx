@@ -82,6 +82,10 @@ export function App() {
   // choose the copy and the hygiene (the auth event can't tell them apart).
   useEffect(() => {
     if (googleReturnError(location.hash, location.search) !== null) {
+      // Collision: the link failed, so consume the stale 'link' marker now —
+      // otherwise a later SIGNED_IN (the fallback sign-in, or a refresh) would
+      // spuriously banner "record carried over". doGoogleSignIn re-arms 'switch'.
+      sessionStorage.removeItem(GOOGLE_PENDING_KEY);
       setGoogleExists(true);
       history.replaceState(null, '', location.pathname); // strip so a reload doesn't re-prompt
     }
@@ -167,7 +171,13 @@ export function App() {
           <button class="btn" data-testid="google-signin-existing" onClick={() => void doGoogleSignIn()}>
             Sign in with Google
           </button>
-          <button class="btn ghost" onClick={() => setGoogleExists(false)}>
+          <button
+            class="btn ghost"
+            onClick={() => {
+              sessionStorage.removeItem(GOOGLE_PENDING_KEY); // declining must not leave a stale marker
+              setGoogleExists(false);
+            }}
+          >
             Not now
           </button>
         </div>

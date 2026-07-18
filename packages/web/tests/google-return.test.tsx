@@ -72,6 +72,19 @@ it('a "switch" return banners a plain sign-in and RUNS identity-swap hygiene', a
   expect(localStorage.getItem(SAVE_PROMPT_KEY)).toBeNull();
 });
 
+it('a collision return consumes the stale "link" marker so a later SIGNED_IN never spuriously banners carry-over', async () => {
+  sessionStorage.setItem(GOOGLE_PENDING_KEY, 'link'); // armed by the tap, but the link collided
+  location.hash = '#error=invalid_request&error_code=email_exists&error_description=x';
+  render(<App />);
+  // the already-registered prompt shows, and the stale marker is gone
+  expect(await screen.findByText(/already registered/)).toBeTruthy();
+  expect(sessionStorage.getItem(GOOGLE_PENDING_KEY)).toBeNull();
+  // a subsequent SIGNED_IN (e.g. a refresh) must NOT claim the record carried over
+  await vi.waitFor(() => expect(h.fire).not.toBeNull());
+  act(() => h.fire?.());
+  expect(screen.queryByText(/carried over/)).toBeNull();
+});
+
 it('no pending marker → a bare SIGNED_IN never banners (first-visit anonymous sign-in)', async () => {
   render(<App />);
   await vi.waitFor(() => expect(h.fire).not.toBeNull());
