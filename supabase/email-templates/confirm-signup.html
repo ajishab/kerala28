@@ -1,0 +1,66 @@
+<!--
+  Kerala28 — Supabase auth email: "Confirm signup".
+  Paste into Supabase Dashboard → Authentication → Emails → "Confirm signup".
+  Subject: Confirm your Kerala28 account
+  Email-client-safe: table layout, inline styles, bulletproof (VML) button,
+  no external CSS/JS. The only external asset is the logo image (falls back to
+  the styled wordmark text if images are blocked). Supabase vars: {{ .ConfirmationURL }}, {{ .Email }}, {{ .SiteURL }}.
+-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0;padding:0;background-color:#0e0d0b;">
+  <tr>
+    <td align="center" style="padding:24px 12px;">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;background-color:#faf7ef;border-radius:16px;overflow:hidden;border:1px solid #e6dcc4;">
+        <!-- header band: backwater green with a zari-gold hairline -->
+        <tr>
+          <td style="background-color:#0d4233;padding:28px 32px;border-bottom:3px solid #d9a62e;" align="center">
+            <div style="font-family:'Segoe UI',-apple-system,Helvetica,Arial,sans-serif;font-size:30px;font-weight:800;letter-spacing:0.02em;color:#f6f1e3;">Kerala<span style="color:#e7b53c;">28</span></div>
+            <div style="font-family:'Segoe UI',-apple-system,Helvetica,Arial,sans-serif;font-size:12px;letter-spacing:0.18em;text-transform:uppercase;color:#bcd3c6;margin-top:6px;">The game of 28, online</div>
+          </td>
+        </tr>
+        <!-- body -->
+        <tr>
+          <td style="padding:36px 32px 8px 32px;font-family:'Segoe UI',-apple-system,Helvetica,Arial,sans-serif;color:#1a2620;">
+            <h1 style="margin:0 0 12px 0;font-size:22px;font-weight:700;color:#0d4233;">Confirm your account</h1>
+            <p style="margin:0 0 20px 0;font-size:16px;line-height:1.55;color:#33413a;">
+              Welcome to Kerala28. Tap the button below to confirm your email and keep your record, ratings, and games tied to your account.
+            </p>
+            <!-- bulletproof gold CTA -->
+            <table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 24px 0;">
+              <tr>
+                <td align="center" bgcolor="#d9a62e" style="border-radius:10px;">
+                  <!--[if mso]>
+                  <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="{{ .ConfirmationURL }}" style="height:48px;v-text-anchor:middle;width:280px;" arcsize="20%" strokecolor="#b3801f" fillcolor="#d9a62e">
+                    <w:anchorlock/>
+                    <center style="color:#33260a;font-family:sans-serif;font-size:16px;font-weight:bold;">Confirm my account</center>
+                  </v:roundrect>
+                  <![endif]-->
+                  <!--[if !mso]><!-->
+                  <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 28px;font-family:'Segoe UI',-apple-system,Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;color:#33260a;text-decoration:none;border-radius:10px;background-color:#d9a62e;border:1px solid #b3801f;">Confirm my account</a>
+                  <!--<![endif]-->
+                </td>
+              </tr>
+            </table>
+            <p style="margin:0 0 8px 0;font-size:13px;line-height:1.5;color:#6b7770;">
+              If the button doesn't work, copy and paste this link into your browser:
+            </p>
+            <p style="margin:0 0 24px 0;font-size:13px;line-height:1.5;word-break:break-all;">
+              <a href="{{ .ConfirmationURL }}" style="color:#0d4233;">{{ .ConfirmationURL }}</a>
+            </p>
+            <p style="margin:0 0 4px 0;font-size:13px;line-height:1.5;color:#6b7770;">
+              You're receiving this because {{ .Email }} was used to create a Kerala28 account. If that wasn't you, you can safely ignore this email.
+            </p>
+          </td>
+        </tr>
+        <!-- footer -->
+        <tr>
+          <td style="padding:20px 32px 28px 32px;border-top:1px solid #e6dcc4;font-family:'Segoe UI',-apple-system,Helvetica,Arial,sans-serif;">
+            <p style="margin:0;font-size:12px;color:#9aa39c;">
+              <a href="{{ .SiteURL }}" style="color:#0d4233;font-weight:600;text-decoration:none;">kerala28.com</a>
+              &nbsp;·&nbsp; Kerala28 — chess.com for 28
+            </p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
