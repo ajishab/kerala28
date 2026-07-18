@@ -23,6 +23,8 @@ const stubTokens: TokenProvider = {
   getHandle: async () => 'You', rename: async () => ({ ok: false }),
   upgrade: { available: false, withEmail: async () => ({ ok: false }), setHandle: async () => ({ ok: false }) },
   signIn: { available: false, withEmail: async () => ({ ok: false }), resetPassword: async () => ({ ok: false }) },
+  continueWithGoogle: { available: false, start: async () => ({ ok: false }), signInWithGoogle: async () => ({ ok: false }) },
+  onGoogleReturn: () => () => undefined,
   onPasswordRecovery: () => () => undefined, setNewPassword: async () => ({ ok: false }), signOut: async () => undefined,
 };
 

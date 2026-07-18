@@ -6,13 +6,17 @@ export interface AppConfig {
   apiBase: string;
   supabaseUrl: string | null;
   supabaseKey: string | null;
+  /** Continue-with-Google gate. Off unless VITE_OAUTH_GOOGLE === 'true', so a
+   *  build never renders the button before the Google provider is configured. */
+  oauthGoogle: boolean;
 }
 
 export function readConfig(env: Record<string, string | undefined>): AppConfig {
   const apiBase = (env.VITE_API_URL ?? '').trim().replace(/\/+$/, '');
   const supabaseUrl = (env.VITE_SUPABASE_URL ?? '').trim() || null;
   const supabaseKey = (env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '').trim() || null;
-  return { apiBase, supabaseUrl, supabaseKey };
+  const oauthGoogle = (env.VITE_OAUTH_GOOGLE ?? '').trim() === 'true';
+  return { apiBase, supabaseUrl, supabaseKey, oauthGoogle };
 }
 
 /** True when the Supabase anonymous-auth path is configured; otherwise the

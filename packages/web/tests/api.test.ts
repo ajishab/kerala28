@@ -22,6 +22,12 @@ function stubTokens(overrides: Partial<TokenProvider> = {}): TokenProvider {
       withEmail: async () => ({ ok: false }),
       resetPassword: async () => ({ ok: false }),
     },
+    continueWithGoogle: {
+      available: false,
+      start: async () => ({ ok: false }),
+      signInWithGoogle: async () => ({ ok: false }),
+    },
+    onGoogleReturn: () => () => undefined,
     onPasswordRecovery: () => () => undefined,
     setNewPassword: async () => ({ ok: false }),
     signOut: async () => undefined,

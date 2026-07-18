@@ -19,7 +19,7 @@ function memStorage(): StorageLike {
   };
 }
 
-const guestCfg = { apiBase: 'https://api.test', supabaseUrl: null, supabaseKey: null };
+const guestCfg = { apiBase: 'https://api.test', supabaseUrl: null, supabaseKey: null, oauthGoogle: false };
 
 describe('TokenProvider.rename — guest path (dev token re-signed by the server)', () => {
   it('POSTs the bearer token + handle, stores the fresh record, keeps playerId', async () => {
@@ -71,10 +71,12 @@ describe('TokenProvider.rename — supabase path (claim write + forced refresh)'
         resetPasswordForEmail: async () => ({ error: null }),
         onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => undefined } } }),
         signOut: async () => ({ error: null }),
+        linkIdentity: async () => ({ data: { provider: 'google', url: 'https://accounts.google.test/o' }, error: null }),
+        signInWithOAuth: async () => ({ data: { provider: 'google', url: 'https://accounts.google.test/o' }, error: null }),
       },
     };
     const tokens = createTokenProvider(
-      { apiBase: '', supabaseUrl: 'https://s.test', supabaseKey: 'k' },
+      { apiBase: '', supabaseUrl: 'https://s.test', supabaseKey: 'k', oauthGoogle: false },
       { loadSupabase: async () => supa },
     );
     const r = await tokens.rename('Ajish');
@@ -109,6 +111,12 @@ function stubTokens(rename = vi.fn(async () => ({ ok: true as const }))): TokenP
     rename,
     upgrade: { available: false, withEmail: async () => ({ ok: false }), setHandle: async () => ({ ok: false }) },
     signIn: { available: false, withEmail: vi.fn(async () => ({ ok: false })), resetPassword: async () => ({ ok: false }) },
+    continueWithGoogle: {
+      available: false,
+      start: async () => ({ ok: false }),
+      signInWithGoogle: async () => ({ ok: false }),
+    },
+    onGoogleReturn: () => () => undefined,
     onPasswordRecovery: () => () => undefined,
     setNewPassword: async () => ({ ok: false }),
     signOut: vi.fn(async () => undefined),

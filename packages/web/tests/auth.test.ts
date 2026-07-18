@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readConfig } from '../src/config';
-import { AuthError, createTokenProvider, GUEST_KEY, type StorageLike, type SupabaseLike } from '../src/auth';
+import { AuthError, createTokenProvider, GUEST_KEY, googleReturnError, type StorageLike, type SupabaseLike } from '../src/auth';
 
 function memStorage(): StorageLike {
   const m = new Map<string, string>();
@@ -15,6 +15,11 @@ const GUEST_CFG = readConfig({});
 const SB_CFG = readConfig({
   VITE_SUPABASE_URL: 'https://p.supabase.co',
   VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_pub_x',
+});
+const SB_OAUTH_CFG = readConfig({
+  VITE_SUPABASE_URL: 'https://p.supabase.co',
+  VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_pub_x',
+  VITE_OAUTH_GOOGLE: 'true',
 });
 
 const neverCalledFetch: typeof fetch = (() => {
@@ -153,11 +158,12 @@ describe('guest path', () => {
 function fakeSupabase(opts?: { startSignedIn?: boolean }) {
   let session: { access_token: string; user?: { user_metadata?: Record<string, unknown> } } | null =
     opts?.startSignedIn ? { access_token: 'jwt.a.1', user: { user_metadata: { handle: 'Ajish' } } } : null;
-  const counters = { getSession: 0, signIn: 0, refresh: 0, updates: [] as unknown[] };
+  const counters = { getSession: 0, signIn: 0, refresh: 0, updates: [] as unknown[], link: 0, oauth: 0 };
   let signInResult: {
     session: { access_token: string } | null;
     error: { message: string; status?: number; code?: string } | null;
   } = { session: null, error: null };
+  let linkError: { message: string; status?: number; code?: string } | null = null;
   const signOutCalls: Array<{ scope: 'global' | 'local' | 'others' } | undefined> = [];
   const client: SupabaseLike = {
     auth: {
@@ -192,6 +198,16 @@ function fakeSupabase(opts?: { startSignedIn?: boolean }) {
         session = null;
         return { error: null };
       },
+      linkIdentity: async () => {
+        counters.link += 1;
+        return linkError !== null
+          ? { data: { provider: null, url: null }, error: linkError }
+          : { data: { provider: 'google', url: 'https://accounts.google.test/o' }, error: null };
+      },
+      signInWithOAuth: async () => {
+        counters.oauth += 1;
+        return { data: { provider: 'google', url: 'https://accounts.google.test/o' }, error: null };
+      },
     },
   };
   return {
@@ -202,6 +218,9 @@ function fakeSupabase(opts?: { startSignedIn?: boolean }) {
     },
     set signInResult(r: typeof signInResult) {
       signInResult = r;
+    },
+    set linkError(e: { message: string; status?: number; code?: string } | null) {
+      linkError = e;
     },
   };
 }
@@ -267,6 +286,8 @@ describe('supabase path', () => {
         resetPasswordForEmail: async () => ({ error: null }),
         onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => undefined } } }),
         signOut: async () => ({ error: null }),
+        linkIdentity: async () => ({ data: { provider: 'google', url: 'https://accounts.google.test/o' }, error: null }),
+        signInWithOAuth: async () => ({ data: { provider: 'google', url: 'https://accounts.google.test/o' }, error: null }),
       },
     };
     const p = createTokenProvider(SB_CFG, { loadSupabase: async () => client });
@@ -342,6 +363,8 @@ describe('supabase path', () => {
           return { data: { subscription: { unsubscribe: () => calls.push('unsub') } } };
         },
         signOut: async () => ({ error: null }),
+        linkIdentity: async () => ({ data: { provider: 'google', url: 'https://accounts.google.test/o' }, error: null }),
+        signInWithOAuth: async () => ({ data: { provider: 'google', url: 'https://accounts.google.test/o' }, error: null }),
       },
     };
     const p = createTokenProvider(SB_CFG, { loadSupabase: async () => client });
@@ -407,5 +430,88 @@ describe('supabase path', () => {
     const renaming = p.rename('NewName');
     await expect(p.getToken()).resolves.toBe('jwt.a.1'); // barrier swallows the failure, current token returned
     await renaming;
+  });
+
+  it('continueWithGoogle.start LINKS the current identity (carry-over) — one linkIdentity, no switch', async () => {
+    const fake = fakeSupabase({ startSignedIn: true });
+    const p = createTokenProvider(SB_OAUTH_CFG, { loadSupabase: async () => fake.client });
+    expect(p.continueWithGoogle.available).toBe(true);
+    expect(await p.continueWithGoogle.start()).toEqual({ ok: true });
+    expect(fake.counters.link).toBe(1);
+    expect(fake.counters.oauth).toBe(0); // linking is primary; no signInWithOAuth
+  });
+
+  it('a start error (manual linking disabled) maps to honest copy — never the raw SDK message', async () => {
+    const fake = fakeSupabase({ startSignedIn: true });
+    fake.linkError = { message: 'Manual linking is disabled', code: 'manual_linking_disabled', status: 422 };
+    const p = createTokenProvider(SB_OAUTH_CFG, { loadSupabase: async () => fake.client });
+    const r = await p.continueWithGoogle.start();
+    expect(r.ok).toBe(false);
+    expect(r.message).toMatch(/isn't available/);
+    expect(r.message).not.toMatch(/disabled/i); // not the raw Supabase text
+  });
+
+  it('the already-exists fallback signs in via signInWithOAuth and never re-calls linkIdentity (no loop)', async () => {
+    const fake = fakeSupabase({ startSignedIn: true });
+    const p = createTokenProvider(SB_OAUTH_CFG, { loadSupabase: async () => fake.client });
+    expect(await p.continueWithGoogle.signInWithGoogle()).toEqual({ ok: true });
+    expect(fake.counters.oauth).toBe(1);
+    expect(fake.counters.link).toBe(0); // the switch never loops back into a link
+  });
+
+  it('availability is gated by VITE_OAUTH_GOOGLE — off on a Supabase build without the flag', async () => {
+    const fake = fakeSupabase({ startSignedIn: true });
+    const p = createTokenProvider(SB_CFG, { loadSupabase: async () => fake.client }); // flag absent
+    expect(p.continueWithGoogle.available).toBe(false);
+  });
+
+  it('onGoogleReturn fires the handler once per SIGNED_IN and ignores every other event (USER_UPDATED never lands from the OAuth return)', async () => {
+    const hold: { cb: ((event: string, session: unknown) => void) | null } = { cb: null };
+    const client: SupabaseLike = {
+      auth: {
+        getSession: async () => ({ data: { session: { access_token: 'jwt', user: { user_metadata: {} } } } }),
+        signInAnonymously: async () => ({ data: { session: { access_token: 'jwt' } }, error: null }),
+        refreshSession: async () => ({ data: { session: { access_token: 'jwt' } }, error: null }),
+        updateUser: async () => ({ error: null }),
+        signInWithPassword: async () => ({ data: { session: null }, error: null }),
+        resetPasswordForEmail: async () => ({ error: null }),
+        onAuthStateChange: (cb) => {
+          hold.cb = cb;
+          return { data: { subscription: { unsubscribe: () => undefined } } };
+        },
+        signOut: async () => ({ error: null }),
+        linkIdentity: async () => ({ data: { provider: 'google', url: 'https://accounts.google.test/o' }, error: null }),
+        signInWithOAuth: async () => ({ data: { provider: 'google', url: 'https://accounts.google.test/o' }, error: null }),
+      },
+    };
+    const p = createTokenProvider(SB_OAUTH_CFG, { loadSupabase: async () => client });
+    let calls = 0;
+    const unsub = p.onGoogleReturn(() => { calls += 1; });
+    await Promise.resolve(); // client() resolves → subscription attaches
+    await Promise.resolve();
+    hold.cb?.('TOKEN_REFRESHED', null); // ignored
+    hold.cb?.('USER_UPDATED', null); // ignored — the linkIdentity OAuth return never emits this
+    hold.cb?.('SIGNED_IN', null); // the one true return signal (link AND switch both land here)
+    expect(calls).toBe(1);
+    unsub();
+  });
+
+  it('guest path: continueWithGoogle unavailable, onGoogleReturn is a safe no-op', async () => {
+    const p = createTokenProvider(GUEST_CFG, { fetchFn: neverCalledFetch, storage: memStorage() });
+    expect(p.continueWithGoogle.available).toBe(false);
+    expect((await p.continueWithGoogle.start()).ok).toBe(false);
+    expect((await p.continueWithGoogle.signInWithGoogle()).ok).toBe(false);
+    expect(() => p.onGoogleReturn(() => undefined)()).not.toThrow();
+  });
+});
+
+describe('googleReturnError — OAuth return classification', () => {
+  it('detects identity_already_exists in the hash and in the query; null otherwise', () => {
+    expect(
+      googleReturnError('#error=server_error&error_code=identity_already_exists&error_description=x', ''),
+    ).toBe('identity_already_exists');
+    expect(googleReturnError('', '?error=server_error&error_code=identity_already_exists')).toBe('identity_already_exists');
+    expect(googleReturnError('#access_token=abc&token_type=bearer', '')).toBeNull();
+    expect(googleReturnError('', '')).toBeNull();
   });
 });

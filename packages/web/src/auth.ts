@@ -11,6 +11,27 @@ import { hasSupabase, httpUrl, type AppConfig } from './config';
 
 export const GUEST_KEY = 'k28.guest.v1';
 
+/** Marker persisted (sessionStorage, same-tab) the instant a button arms the
+ *  Google redirect, so the return handler only banners a REAL Google return —
+ *  never a first-visit anonymous sign-in (which also fires SIGNED_IN). Its VALUE
+ *  also carries which operation was armed: 'link' (carry-over) or 'switch' (the
+ *  already-exists fallback). Both come back as one SIGNED_IN, so the value — not
+ *  the auth event — is the ONLY honest signal of link-vs-switch. */
+export const GOOGLE_PENDING_KEY = 'k28.google.pending';
+
+/** Classify an OAuth (Continue-with-Google) return from the URL. Supabase leaves
+ *  the already-exists collision in the redirect's error params (hash for
+ *  implicit-style returns, query for PKCE); detectSessionInUrl consumes only
+ *  SUCCESS tokens, so this is the honest, deterministic signal for the fallback. */
+export function googleReturnError(hash: string, search: string): 'identity_already_exists' | null {
+  for (const raw of [hash.replace(/^#/, ''), search.replace(/^\?/, '')]) {
+    if (new URLSearchParams(raw).get('error_code') === 'identity_already_exists') {
+      return 'identity_already_exists';
+    }
+  }
+  return null;
+}
+
 export class AuthError extends Error {
   readonly code: 'rate_limited' | 'mint_failed' | 'signin_failed';
   constructor(code: 'rate_limited' | 'mint_failed' | 'signin_failed') {
@@ -29,6 +50,15 @@ function signInErrorCopy(error: { message: string; status?: number; code?: strin
     return 'Slow down a moment and try again.';
   }
   return 'Could not sign you in — try again.';
+}
+
+/** Honest copy for continue-with-Google failures (never a raw SDK message;
+ *  tokens/emails never logged). identity_already_exists never reaches here — it
+ *  surfaces on the OAuth return as URL params, not as a start-time error. */
+function continueWithGoogleErrorCopy(error: { message: string; status?: number; code?: string } | null): string {
+  if (error?.code === 'manual_linking_disabled') return "Google sign-in isn't available right now.";
+  if (error?.status === 429 || error?.code === 'over_request_rate_limit') return 'Slow down a moment and try again.';
+  return 'Could not continue with Google — try again.';
 }
 
 /** True when updateUser rejected because the new password equals the current
@@ -92,6 +122,26 @@ export interface SupabaseLike {
       cb: (event: string, session: unknown) => void,
     ): { data: { subscription: { unsubscribe(): void } } };
     signOut(options?: { scope: 'global' | 'local' | 'others' }): Promise<{ error: { message: string } | null }>;
+    /** OAuth carry-over LINK (primary): attaches Google to the CURRENT user,
+     *  preserving sub === playerId. Same OAuthResponse union as signInWithOAuth.
+     *  Requires security_manual_linking_enabled=true on the project. By default
+     *  the SDK performs window.location navigation itself on success. */
+    linkIdentity(credentials: {
+      provider: 'google';
+      options?: { redirectTo?: string; skipBrowserRedirect?: boolean; scopes?: string; queryParams?: Record<string, string> };
+    }): Promise<{
+      data: { provider: 'google' | null; url: string | null };
+      error: { message: string; status?: number; code?: string } | null;
+    }>;
+    /** OAuth SIGN-IN (fallback = a switch to an existing Google account). By
+     *  default the SDK performs window.location navigation itself on success. */
+    signInWithOAuth(credentials: {
+      provider: 'google';
+      options?: { redirectTo?: string; skipBrowserRedirect?: boolean; scopes?: string; queryParams?: Record<string, string> };
+    }): Promise<{
+      data: { provider: 'google' | null; url: string | null };
+      error: { message: string; status?: number; code?: string } | null;
+    }>;
   };
 }
 
@@ -131,6 +181,28 @@ export interface TokenProvider {
      *  (kerala28.com) in recovery mode. Guest: unavailable. */
     resetPassword(email: string): Promise<{ ok: boolean; message?: string }>;
   };
+  /** Continue-with-Google seam (Supabase only; guest = unavailable). `start`
+   *  is the PRIMARY path — linkIdentity LINKS Google to the current anonymous
+   *  identity (sub === playerId preserved, so records/ratings carry over, same
+   *  guarantee as upgrade.withEmail). It ARMS a redirect (app → Google → app);
+   *  the RESULT is processed on the next load by detectSessionInUrl, not by this
+   *  promise. `signInWithGoogle` is the honest FALLBACK — a switch to an already-
+   *  registered Google account, triggered only by a distinct user tap on the
+   *  return-time prompt (never an automatic second redirect → cannot loop). */
+  continueWithGoogle: {
+    available: boolean;
+    start(): Promise<{ ok: boolean; message?: string }>;
+    signInWithGoogle(): Promise<{ ok: boolean; message?: string }>;
+  };
+  /** Fire when an OAuth return lands a session. BOTH the carry-over link and the
+   *  fallback switch come back as a session-in-URL, and the SDK emits ONE
+   *  `SIGNED_IN` for both (auth-js: _initialize → _getSessionFromURL → SIGNED_IN;
+   *  USER_UPDATED is only from updateUser / the id_token link path, never the
+   *  linkIdentity OAuth redirect return) — so this handler takes NO kind and the
+   *  caller discriminates link-vs-switch from the pending-marker VALUE. SIGNED_IN
+   *  also fires on first-visit anonymous sign-in, so the caller still gates on the
+   *  marker's presence. Returns an unsubscribe fn. Guest: no-op unsubscribe. */
+  onGoogleReturn(handler: () => void): () => void;
   /** Subscribe to Supabase's PASSWORD_RECOVERY event — fired when a reset link
    *  is opened. The app routes to the reset screen. Returns an unsubscribe fn.
    *  Guest: no-op (returns a no-op unsubscribe). */
@@ -292,6 +364,12 @@ function guestProvider(cfg: AppConfig, fetchFn: typeof fetch, storage: StorageLi
       withEmail: async () => ({ ok: false, message: 'Accounts need the Supabase build.' }),
       resetPassword: async () => ({ ok: false, message: 'Accounts need the Supabase build.' }),
     },
+    continueWithGoogle: {
+      available: false,
+      start: async () => ({ ok: false, message: 'Accounts need the Supabase build.' }),
+      signInWithGoogle: async () => ({ ok: false, message: 'Accounts need the Supabase build.' }),
+    },
+    onGoogleReturn: () => () => undefined, // no OAuth on the guest path
     onPasswordRecovery: () => () => undefined, // no recovery on the guest path
     setNewPassword: async () => ({ ok: false, message: 'Accounts need the Supabase build.' }),
     async signOut() {
@@ -379,6 +457,50 @@ function supabaseProvider(cfg: AppConfig, load: (url: string, key: string) => Pr
         const { error } = await c.auth.resetPasswordForEmail(email);
         return error !== null ? { ok: false, message: upgradeErrorCopy(error) } : { ok: true };
       },
+    },
+    continueWithGoogle: {
+      available: cfg.oauthGoogle === true,
+      async start() {
+        const c = await client();
+        // linkIdentity redirects to Google; identity_already_exists does NOT
+        // surface here — it comes back as URL error params on the return (§R3).
+        // On a started link the SDK has already navigated; the error branch below
+        // is the couldn't-even-start case (e.g. manual linking disabled).
+        const { error } = await c.auth.linkIdentity({
+          provider: 'google',
+          options: { redirectTo: window.location.origin }, // site_url covers kerala28.com
+        });
+        if (error !== null) return { ok: false, message: continueWithGoogleErrorCopy(error) };
+        return { ok: true };
+      },
+      async signInWithGoogle() {
+        // The honest fallback: a switch to the existing Google account. Cannot
+        // return identity_already_exists (that is exactly what this is for), so
+        // the return is a clean SIGNED_IN — no loop.
+        const c = await client();
+        const { error } = await c.auth.signInWithOAuth({
+          provider: 'google',
+          options: { redirectTo: window.location.origin },
+        });
+        if (error !== null) return { ok: false, message: continueWithGoogleErrorCopy(error) };
+        return { ok: true };
+      },
+    },
+    onGoogleReturn(handler) {
+      let unsub: (() => void) | null = null;
+      // Client init processes the return in the URL; subscribe as soon as ready
+      // so the SIGNED_IN event isn't missed (mirrors onPasswordRecovery). BOTH the
+      // carry-over link and the fallback switch land a session-in-URL and emit a
+      // single SIGNED_IN — USER_UPDATED is never fired by the linkIdentity OAuth
+      // return, so we do NOT map it (that would be a dead branch); the caller reads
+      // the pending-marker VALUE to tell link from switch.
+      void client().then((c) => {
+        const { data } = c.auth.onAuthStateChange((event) => {
+          if (event === 'SIGNED_IN') handler();
+        });
+        unsub = () => data.subscription.unsubscribe();
+      });
+      return () => unsub?.();
     },
     onPasswordRecovery(handler) {
       let unsub: (() => void) | null = null;

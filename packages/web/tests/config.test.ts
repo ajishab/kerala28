@@ -17,6 +17,14 @@ describe('readConfig', () => {
       hasSupabase(readConfig({ VITE_SUPABASE_URL: 'https://p.supabase.co', VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_x' })),
     ).toBe(true);
   });
+
+  it('oauthGoogle is off unless VITE_OAUTH_GOOGLE is exactly "true"', () => {
+    expect(readConfig({}).oauthGoogle).toBe(false);
+    expect(readConfig({ VITE_OAUTH_GOOGLE: '' }).oauthGoogle).toBe(false);
+    expect(readConfig({ VITE_OAUTH_GOOGLE: 'false' }).oauthGoogle).toBe(false);
+    expect(readConfig({ VITE_OAUTH_GOOGLE: '1' }).oauthGoogle).toBe(false);
+    expect(readConfig({ VITE_OAUTH_GOOGLE: 'true' }).oauthGoogle).toBe(true);
+  });
 });
 
 describe('URL builders', () => {

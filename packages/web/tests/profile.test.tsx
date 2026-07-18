@@ -16,6 +16,8 @@ function tokensWith(
     withEmail?: TokenProvider['signIn']['withEmail'];
     resetPassword?: TokenProvider['signIn']['resetPassword'];
     signOut?: TokenProvider['signOut'];
+    googleAvailable?: boolean;
+    startGoogle?: TokenProvider['continueWithGoogle']['start'];
   },
 ): TokenProvider {
   return {
@@ -34,6 +36,12 @@ function tokensWith(
       withEmail: opts?.withEmail ?? vi.fn(async () => ({ ok: false as const })),
       resetPassword: opts?.resetPassword ?? vi.fn(async () => ({ ok: true as const })),
     },
+    continueWithGoogle: {
+      available: opts?.googleAvailable ?? false,
+      start: opts?.startGoogle ?? vi.fn(async () => ({ ok: true as const })),
+      signInWithGoogle: vi.fn(async () => ({ ok: true as const })),
+    },
+    onGoogleReturn: () => () => undefined,
     onPasswordRecovery: () => () => undefined,
     setNewPassword: vi.fn(async () => ({ ok: true as const })),
     signOut: opts?.signOut ?? vi.fn(async () => undefined),
