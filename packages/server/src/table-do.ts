@@ -33,6 +33,11 @@ export interface TableConfig {
   /** Seat that deals the first hand (default 0). Rematch successors inherit the
    *  seat after the previous match's last dealer so the deal keeps passing. */
   startDealer?: Seat;
+  /** Late-join opt-in (spec R1). Set true only at fill-bots when the creator
+   *  ticks "Let friends join late". Additive + persisted via `config`; legacy
+   *  configs read back undefined → treated as false. Rematch successors never
+   *  carry it (createSuccessor's /init body omits it) → reset to false per match. */
+  allowLateJoin?: boolean;
 }
 
 /** Server-side seat record. playerId never leaves the DO (publicSeats strips it). */
@@ -143,6 +148,7 @@ export class GameTable extends DurableObject<Env> {
     if (req.method === 'POST' && url.pathname === '/join') return this.handleJoin(req);
     if (req.method === 'POST' && url.pathname === '/fill-bots') return this.handleFillBots(req);
     if (req.method === 'POST' && url.pathname === '/resign') return this.handleResign(req);
+    if (req.method === 'POST' && url.pathname === '/takeover') return this.handleTakeover(req);
     if (req.method === 'GET' && url.pathname === '/ws') return this.handleWs(req);
     return Response.json({ error: 'not_found' }, { status: 404 });
   }
@@ -240,7 +246,25 @@ export class GameTable extends DurableObject<Env> {
       return Response.json({ seat: existing, tableId: this.config.tableId });
     }
     const free = this.seats.findIndex((s) => s === null);
-    if (free === -1) return Response.json({ error: 'table_full' }, { status: 409 });
+    if (free === -1) {
+      // Late-join takeover-available (spec R2): a started, opted-in, live table
+      // with at least one bot-played seat offers the takeable seats instead of
+      // closing. Gate checks state FIRST so a full-but-not-started table (4
+      // humans, no game) still returns table_full — never a takeover.
+      if (
+        this.config.allowLateJoin === true &&
+        this.state !== null &&
+        this.state.winner === null &&
+        SEATS.some((i) => this.isBotSeat(i))
+      ) {
+        return Response.json({
+          takeover: true,
+          tableId: this.config.tableId,
+          seats: SEATS.filter((i) => this.isBotSeat(i)).map((i) => ({ seat: i, handle: this.seats[i]!.handle })),
+        });
+      }
+      return Response.json({ error: 'table_full' }, { status: 409 });
+    }
     const anon = req.headers.get('x-is-anonymous') !== '0';
     this.seats[free] = { playerId, handle, connected: false, isBot: false, botControlled: false, anon, everConnected: false, resigned: false };
     await this.persistSeats();
@@ -255,6 +279,7 @@ export class GameTable extends DurableObject<Env> {
     if (!playerId || !this.seats.some((s) => s !== null && s.playerId === playerId)) {
       return Response.json({ error: 'not_seated' }, { status: 403 });
     }
+    this.config.allowLateJoin = new URL(req.url).searchParams.get('allowLateJoin') === '1';
     let filled = 0;
     for (const i of SEATS) {
       if (this.seats[i] === null) {
@@ -314,6 +339,72 @@ export class GameTable extends DurableObject<Env> {
       );
     }
     return Response.json({ ok: true, resigned: this.state !== null });
+  }
+
+  /** Late-join takeover (spec R3). Flips a bot-played seat to a fresh,
+   *  disconnected human, persists + broadcasts the new seats (publicSeats
+   *  strips playerId), notifies every connected socket (R-notify), and re-arms
+   *  the turn timer so a not-yet-connected taken seat whose turn it now is is
+   *  covered by the normal turn-deadline / bot-fallback machinery. Seat races
+   *  resolve first-come (the DO is single-threaded): the loser hits seat_taken.
+   *  Rate-limited by the worker's act: bucket. */
+  private async handleTakeover(req: Request): Promise<Response> {
+    if (!this.config) return Response.json({ error: 'no_such_table' }, { status: 404 });
+    const playerId = req.headers.get('x-player-id');
+    const handle = req.headers.get('x-handle') ?? 'anon';
+    if (!playerId) return Response.json({ error: 'unauthenticated' }, { status: 401 });
+    if (this.seats.findIndex((s) => s !== null && s.playerId === playerId) !== -1) {
+      return Response.json({ error: 'already_seated' }, { status: 409 });
+    }
+    // Flag off or match not live → the table is closed; surface as table_full so
+    // the client shows the honest "already started" copy (no picker).
+    if (this.config.allowLateJoin !== true || !this.state || this.state.winner !== null) {
+      return Response.json({ error: 'table_full' }, { status: 409 });
+    }
+    const url = new URL(req.url);
+    // (Orchestrator D) A missing ?seat= param is a client bug — reject it as
+    // bad_seat 400 rather than letting Number(null) === 0 silently target seat 0.
+    if (!url.searchParams.has('seat')) return Response.json({ error: 'bad_seat' }, { status: 400 });
+    const seat = Number(url.searchParams.get('seat'));
+    // Bad/out-of-range seat OR a seat that is not bot-played (the race loser
+    // lands here — the seat is now human) → seat_taken, re-pick.
+    if (!Number.isInteger(seat) || seat < 0 || seat > 3 || !this.isBotSeat(seat as Seat)) {
+      return Response.json({ error: 'seat_taken' }, { status: 409 });
+    }
+    const prevHandle = this.seats[seat]!.handle; // the bot's name, captured BEFORE the flip
+    const anon = req.headers.get('x-is-anonymous') !== '0';
+    // Flip bot → human: set every field so isBotSeat() is false and the seat is a
+    // clean, never-yet-connected human. everConnected:false is load-bearing —
+    // a taker who never arrives is correctly counted absent at match end, and
+    // handleWs's normal reclaim sets connected/everConnected:true on first connect.
+    this.seats[seat] = {
+      playerId,
+      handle,
+      connected: false,
+      isBot: false,
+      botControlled: false,
+      anon,
+      everConnected: false,
+      resigned: false,
+    };
+    await this.persistSeats();
+    this.broadcastSeats(); // publicSeats strips playerId — the new human leaks nothing
+    // R-notify: one-shot notice to every connected socket (emote/rematch fan-out
+    // pattern — NOT msgFor; it is not a game payload). Reaches all connected
+    // peers; the taker isn't connected yet and drops straight into play.
+    const notice: ServerMsg = { type: 'notice', v: PROTOCOL_VERSION, seat: seat as Seat, handle, prevHandle };
+    for (const sock of this.ctx.getWebSockets()) this.send(sock, notice);
+    // (Orchestrator B) Drop any bot-watchdog deadline still pointing at this seat
+    // so armTurnTimer arms a FRESH full turnMs for the now-human latecomer —
+    // otherwise they inherit the short (~botMs+slack) bot deadline and get
+    // auto-played on their very first turn before they can connect.
+    if (this.timers.turn && this.timers.turn.seat === (seat as Seat)) this.timers.turn = undefined;
+    // Re-derive the turn timer: the seat's nature changed (bot → human). If it is
+    // now this seat's turn, armTurnTimer arms a deadline; when it fires, alarm()
+    // auto-plays one move for the absent human (the same stalled-human fallback
+    // that covers any disconnected seat) — so the table cannot wedge.
+    await this.armTurnTimer();
+    return Response.json({ ok: true, seat, tableId: this.config.tableId });
   }
 
   private isBotSeat(seat: Seat): boolean {

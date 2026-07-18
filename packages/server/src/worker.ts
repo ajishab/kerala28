@@ -174,7 +174,7 @@ export default {
       // rejecting garbage early (before any DO fetch round trip) and bounding
       // what can ever reach idFromName; the GameTable DO itself still 404s
       // ("no_such_table") for any well-formed id that was never initialized.
-      const tableMatch = url.pathname.match(/^\/api\/tables\/([A-Za-z0-9-]{1,64})\/(join|fill-bots|resign|ws)$/);
+      const tableMatch = url.pathname.match(/^\/api\/tables\/([A-Za-z0-9-]{1,64})\/(join|fill-bots|resign|takeover|ws)$/);
       if (tableMatch) {
         if (!rateLimit(`act:${id.playerId}`, 30, 60_000)) {
           return Response.json({ error: 'rate_limited' }, { status: 429 });
@@ -187,7 +187,11 @@ export default {
           return stub.fetch(forwardUpgrade(req, 'https://do/ws', id));
         }
         if (req.method !== 'POST') return Response.json({ error: 'method' }, { status: 405 });
-        return stub.fetch(`https://do/${action}`, { method: 'POST', headers: identityHeaders(id) });
+        // Forward the incoming query so ?seat= (takeover) and ?allowLateJoin=1
+        // (fill-bots) reach the DO. identityHeaders(id) still drops every client
+        // header (no spoofing); url.search is '' for the bodyless legacy calls,
+        // so join/resign forward byte-identically.
+        return stub.fetch(`https://do/${action}${url.search}`, { method: 'POST', headers: identityHeaders(id) });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/queue/ws') {

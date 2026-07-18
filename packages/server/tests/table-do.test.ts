@@ -118,6 +118,9 @@ async function finishBotMatch(name: string): Promise<{ stub: DurableObjectStub; 
   await stub.fetch('https://do/join', { method: 'POST', headers: { 'x-player-id': 'human', 'x-handle': 'Ajish' } });
   const c = await WsClient.doSocket(stub, 'human');
   await c.nextOfType('seats'); // welcome (game not started yet)
+  // allowLateJoin ON here (harmless to the other rematch assertions) so the
+  // successor-reset check in "creates a same-seats successor" proves ON→OFF.
+  const allowLateJoin = true;
   const done = new Promise<void>((resolve, reject) => {
     const guard = setTimeout(() => reject(new Error('match did not complete')), 20_000);
     c.on((m: ServerMsg) => {
@@ -132,7 +135,10 @@ async function finishBotMatch(name: string): Promise<{ stub: DurableObjectStub; 
       }
     });
   });
-  await stub.fetch('https://do/fill-bots', { method: 'POST', headers: { 'x-player-id': 'human' } });
+  await stub.fetch(`https://do/fill-bots${allowLateJoin ? '?allowLateJoin=1' : ''}`, {
+    method: 'POST',
+    headers: { 'x-player-id': 'human' },
+  });
   await done;
   return { stub, c };
 }
@@ -224,6 +230,11 @@ describe('GameTable same-seats rematch', () => {
     for (const i of [1, 2, 3]) expect(seats?.[i]?.isBot).toBe(true);
     const state = await runInDurableObject(successor, (_i, s) => s.storage.get<GameState>('state'));
     expect(state?.phase).toBe('bidding');
+    // Rematch RESETS allowLateJoin (spec Constraint): the creator re-opts-in per
+    // match. The original table had the flag ON (finishBotMatch), so this pins the
+    // reset is real — createSuccessor's /init body never forwards allowLateJoin.
+    const successorCfg = await runInDurableObject(successor, (_i, s) => s.storage.get<{ allowLateJoin?: boolean }>('config'));
+    expect(successorCfg?.allowLateJoin ?? false).toBe(false);
     // the deal passes between matches: the successor deals from the seat after
     // the finished match's last dealer (createGame otherwise resets to seat 0,
     // so who deals/leads never changed on rematch).

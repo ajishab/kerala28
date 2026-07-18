@@ -39,7 +39,8 @@ export type ServerMsg =
   | { type: 'matched'; v: number; tableId: string; seat: Seat }
   | { type: 'pong'; v: number }
   | { type: 'emote'; v: number; seat: Seat; kind: EmoteKind }
-  | { type: 'rematch'; v: number; tableId: string };
+  | { type: 'rematch'; v: number; tableId: string }
+  | { type: 'notice'; v: number; seat: Seat; handle: string; prevHandle: string };
 
 const MOVE_TYPES = new Set(['BID', 'PASS', 'REDEAL', 'SET_TRUMP', 'CALL_TRUMP', 'PLAY', 'RAISE', 'DECLINE']);
 
