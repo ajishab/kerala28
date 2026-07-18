@@ -10,6 +10,7 @@ describe('parseHash', () => {
     ['#/queue/3', { name: 'queue', format: 3 }],
     ['#/queue/6', { name: 'queue', format: 6 }],
     ['#/profile', { name: 'profile' }],
+    ['#/signin', { name: 'signin' }],
     ['#/reset', { name: 'reset' }],
     ['#/how', { name: 'how' }],
     ['#/queue/9', { name: 'home' }],   // invalid format → home
@@ -26,6 +27,7 @@ describe('parseHash', () => {
       { name: 'queue', format: 3 },
       { name: 'queue', format: 6 },
       { name: 'profile' },
+      { name: 'signin' },
       { name: 'reset' },
       { name: 'how' },
     ];

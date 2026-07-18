@@ -151,7 +151,7 @@ describe('rejoin banner (G2) + navigation entries', () => {
     expect(container.querySelector('.ad-headroom')!.textContent).toBe('');
   });
 
-  it('shows the sign-in link + guest caption above Name only when sign-in is available; the link navigates to Profile', async () => {
+  it('shows the sign-in link + guest caption above Name only when sign-in is available; the link navigates to the Sign in page', async () => {
     const navigate = vi.fn();
     const anonApi = () =>
       stubApi({
@@ -179,8 +179,8 @@ describe('rejoin banner (G2) + navigation entries', () => {
     rerender(<Home api={anonApi()} tokens={signinTokens} navigate={navigate} session={null} saveSession={vi.fn()} />);
     const link = await screen.findByTestId('signin-link');
     expect(screen.getByTestId('guest-caption')).toBeTruthy();
-    expect(screen.getByTestId('continue-google')).toBeTruthy();
+    expect(screen.queryByTestId('continue-google')).toBeNull(); // Google moved to the Sign in page
     act(() => link.click());
-    expect(navigate).toHaveBeenCalledWith({ name: 'profile' });
+    expect(navigate).toHaveBeenCalledWith({ name: 'signin' }); // Home's Sign in link opens the dedicated page
   });
 });

@@ -233,22 +233,9 @@ describe('NameBox — guest sign-in block (R4)', () => {
     expect(screen.queryByTestId('guest-caption')).toBeNull();
   });
 
-  it('renders Continue with Google in the Home identity block; a tap calls start', async () => {
-    const tokens = signinTokens();
-    render(<NameBox api={stubApi()} tokens={tokens} onSignIn={vi.fn()} />);
+  it('never renders Continue with Google — that lives only on the dedicated Sign in page now', async () => {
+    render(<NameBox api={stubApi()} tokens={signinTokens()} onSignIn={vi.fn()} />);
     await screen.findByTestId('name-box');
-    const btn = screen.getByTestId('continue-google');
-    act(() => btn.click());
-    await waitFor(() => expect(tokens.continueWithGoogle.start).toHaveBeenCalled());
-  });
-
-  it('omits Continue with Google at the join gate (no onSignIn) and on the guest-only build', async () => {
-    render(<NameBox api={stubApi()} tokens={signinTokens()} />); // no onSignIn → join gate
-    await screen.findByTestId('name-box');
-    expect(screen.queryByTestId('continue-google')).toBeNull();
-
-    render(<NameBox api={stubApi()} tokens={stubTokens()} onSignIn={vi.fn()} />); // guest-only build
-    await screen.findAllByTestId('name-box');
     expect(screen.queryByTestId('continue-google')).toBeNull();
   });
 });

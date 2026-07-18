@@ -14,6 +14,7 @@ import { HowToPlay } from './screens/HowToPlay';
 import { Profile } from './screens/Profile';
 import { Queue } from './screens/Queue';
 import { ResetPassword } from './screens/ResetPassword';
+import { SignIn } from './screens/SignIn';
 import { Table } from './screens/Table';
 
 const tokens = createTokenProvider(CONFIG);
@@ -130,6 +131,8 @@ export function App() {
         return <Queue format={route.format} createSocket={queueSocket} navigate={router.navigate} saveSession={saveSession} />;
       case 'profile':
         return <Profile api={api} tokens={tokens} navigate={router.navigate} />;
+      case 'signin':
+        return <SignIn tokens={tokens} navigate={router.navigate} />;
       case 'reset':
         return <ResetPassword tokens={tokens} navigate={router.navigate} />;
       case 'how':

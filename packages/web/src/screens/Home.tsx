@@ -55,7 +55,7 @@ export function Home({ api, tokens, navigate, session, saveSession }: HomeProps)
         </button>
       </header>
 
-      <NameBox api={api} tokens={tokens} onSignIn={() => navigate({ name: 'profile' })} />
+      <NameBox api={api} tokens={tokens} onSignIn={() => navigate({ name: 'signin' })} />
 
       {session !== null && (
         <button
