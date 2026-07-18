@@ -648,6 +648,15 @@ h1, h2 { margin: 0.2em 0; }
   background: var(--chrome-1); border: 1px solid var(--accent); border-radius: var(--radius-pill);
   padding: 6px 16px; animation: pulse 1.2s infinite;
 }
+/* one-shot sign-in confirmation — STATIC (never pulses like .update-pill) and
+   dismissible; also auto-clears after a few seconds (app.tsx). */
+.google-notice {
+  position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 22;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px);
+  background: var(--chrome-1); border: 1px solid var(--kasavu-line);
+  border-radius: var(--radius-pill); padding: 6px 6px 6px 16px; box-shadow: var(--elev-2);
+}
+.google-notice span { font-size: var(--fs-sm); }
 @keyframes pulse { 50% { opacity: 0.55; } }
 .offline-banner {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 25;

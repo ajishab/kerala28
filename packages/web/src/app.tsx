@@ -89,6 +89,7 @@ export function App() {
       const pending = sessionStorage.getItem(GOOGLE_PENDING_KEY);
       if (pending === null) return;
       sessionStorage.removeItem(GOOGLE_PENDING_KEY);
+      history.replaceState(null, '', location.pathname); // strip residual OAuth params so a refresh can't re-fire
       if (pending === 'switch') {
         // Fallback account switch — identity-swap hygiene (same as Profile.signIn):
         // the prior guest seat is not this account's; clear the reconnect pointer
@@ -103,6 +104,14 @@ export function App() {
       }
     });
   }, []);
+
+  // Auto-dismiss the sign-in confirmation so it never lingers (it's a static
+  // banner, not the pulsing update pill).
+  useEffect(() => {
+    if (googleNotice === null) return;
+    const t = window.setTimeout(() => setGoogleNotice(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [googleNotice]);
 
   const doGoogleSignIn = async (): Promise<void> => {
     sessionStorage.setItem(GOOGLE_PENDING_KEY, 'switch'); // the fallback is a fresh redirect → a SWITCH
@@ -164,8 +173,11 @@ export function App() {
         </div>
       )}
       {googleNotice !== null && (
-        <div class="update-pill" role="status">
-          {googleNotice}
+        <div class="google-notice" role="status" data-testid="google-notice">
+          <span>{googleNotice}</span>
+          <button class="btn ghost" data-testid="google-notice-dismiss" onClick={() => setGoogleNotice(null)}>
+            Dismiss
+          </button>
         </div>
       )}
       {screen}

@@ -55,6 +55,9 @@ it('a "link" return banners carry-over and KEEPS the live seat (no hygiene)', as
   expect(await screen.findByText(/record carried over/)).toBeTruthy();
   expect(localStorage.getItem(SESSION_KEY)).not.toBeNull(); // seat preserved (sub === playerId)
   expect(sessionStorage.getItem(GOOGLE_PENDING_KEY)).toBeNull(); // marker consumed
+  // the confirmation is a static, dismissible banner (not the pulsing pill) and clears on tap
+  act(() => screen.getByTestId('google-notice-dismiss').click());
+  expect(screen.queryByTestId('google-notice')).toBeNull();
 });
 
 it('a "switch" return banners a plain sign-in and RUNS identity-swap hygiene', async () => {
