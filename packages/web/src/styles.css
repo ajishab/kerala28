@@ -660,8 +660,8 @@ h1, h2 { margin: 0.2em 0; }
 .avatar { display: block; border-radius: 50%; }
 .records, .rank-table { border-collapse: collapse; width: 100%; }
 .records td, .records th, .rank-table td, .rank-table th { border-bottom: 1px solid var(--chrome-line-strong); padding: 6px 10px; text-align: left; }
-.handle-edit, .upgrade { display: flex; flex-direction: column; gap: 6px; }
-.handle-edit input, .upgrade input {
+.handle-edit, .upgrade, .signin { display: flex; flex-direction: column; gap: 6px; }
+.handle-edit input, .upgrade input, .signin input {
   border-radius: var(--radius); border: 1px solid var(--chrome-line-strong);
   background: var(--chrome-2); color: var(--text-hi); padding: 10px;
 }
