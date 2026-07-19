@@ -164,14 +164,14 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     kind: 'table',
     title: 'Four cards, then bid',
     caption:
-      'A hand opens with just 4 cards each (you get 8 in total, dealt in two rounds). Your bid is a bet: name how many of the deck’s 28 points your team will capture — 14 is the smallest bet allowed. As the opener you cannot pass, so you must name a number.',
+      'A hand opens with just 4 cards each — you’ll get 8 in all, dealt in two rounds. Your bid is a bet: how many of the deck’s 28 points your team will capture. The opener can’t pass, and bets start at 14 — but with a Jack and a 9 already in hand (the two richest cards), you like your chances, so you bet 16.',
     msg: state(view({}), OPENING_BIDS),
   },
   {
     kind: 'table',
-    title: 'You hold the contract',
+    title: 'You win the bid — now choose trump',
     caption:
-      'You bid 16 and everyone else passed, so 16 is your contract — your team must capture at least 16 points this hand. As the winning bidder you now hide one card face-down; its suit becomes the trump, and only you know it.',
+      'One by one, Thankachen, Kuriakose and Thankamma all pass — none will bet past your 16 — so 16 becomes your contract: your team must capture at least 16 points this hand. Winning the bet also earns you the right to choose trump. You hide one card face-down, and its suit becomes the secret trump — known only to you.',
     msg: state(view({ phase: 'trump_selection', highBid: { seat: 0, value: 16 } }), [
       { type: 'SET_TRUMP', seat: 0, card: 'JH' },
       { type: 'SET_TRUMP', seat: 0, card: '9H' },
