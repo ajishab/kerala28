@@ -642,8 +642,10 @@ export class GameTable extends DurableObject<Env> {
     }
   }
 
-  /** Flush every not-yet-flushed ev:<seq> batch. flushedSeq only advances on
-   *  success, so a failed flush is retried at the next boundary for free. */
+  /** Flush every not-yet-flushed ev:<seq> batch, then PRUNE the flushed keys.
+   *  flushedSeq only advances on success, so a failed flush is retried at the
+   *  next boundary for free — and, having thrown before the prune, leaves every
+   *  ev: key intact for that retry. */
   private async flushEvents(cfg: DbConfig, gameId: string): Promise<void> {
     const from = this.flushedSeq;
     const stored = await this.ctx.storage.list<unknown>({ prefix: 'ev:' });
@@ -655,8 +657,20 @@ export class GameTable extends DurableObject<Env> {
     if (rows.length === 0) return;
     rows.sort((a, b) => a.seq - b.seq);
     await insertGameEvents(cfg, gameId, rows);
+    // Advance + PERSIST flushedSeq BEFORE deleting anything: the retry invariant
+    // is that flushedSeq only moves on a durable Postgres write. If the insert
+    // above threw we never reach here and every ev: key survives for the next
+    // boundary's retry (all rows still seq > flushedSeq). Order is load-bearing.
     this.flushedSeq = rows[rows.length - 1]!.seq;
     await this.ctx.storage.put('flushedSeq', this.flushedSeq);
+    // PRUNE: delete every ev: key now durable in Postgres (seq <= flushedSeq).
+    // Built from the PRE-flush `stored` snapshot, so a batch persist()ed DURING
+    // this flush's network await (seq > flushedSeq, absent from `stored`) can
+    // never be deleted — the unflushed log stays complete. A crash between the
+    // put above and here is self-healing: the next real flush re-prunes the
+    // residue. Also shrinks the O(n) re-list to unflushed-only.
+    const pruned = [...stored.keys()].filter((key) => Number(key.slice(3)) <= this.flushedSeq);
+    if (pruned.length > 0) await this.ctx.storage.delete(pruned);
   }
 
   private async finalizeMatch(
