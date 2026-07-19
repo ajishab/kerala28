@@ -127,6 +127,18 @@ export async function recordResult(
   });
 }
 
+/** Sweep Supabase anonymous auth users whose last activity is older than
+ *  cutoffIso, plus their score rows (records/ratings/games/game_events), in one
+ *  server-side transaction (the delete_expired_anonymous security-definer rpc).
+ *  Idempotent + re-runnable; NEVER touches non-anonymous users (the
+ *  `is_anonymous is true` predicate lives in the SQL). Returns the number of
+ *  anonymous users deleted (0 if none / body empty). */
+export async function deleteExpiredAnonymous(cfg: DbConfig, cutoffIso: string): Promise<number> {
+  const res = await rest(cfg, 'POST', 'rpc/delete_expired_anonymous', { p_cutoff: cutoffIso }, 'return=representation');
+  const n = Number((await res.text()).trim());
+  return Number.isFinite(n) ? n : 0;
+}
+
 export async function getRating(cfg: DbConfig, userId: string, format: 3 | 6): Promise<Rating | null> {
   const rows = await restJson<{ rating: number; rd: number; vol: number }[]>(
     cfg,

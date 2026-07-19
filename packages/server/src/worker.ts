@@ -1,6 +1,6 @@
 import { ENGINE_VERSION } from '@kerala28/engine';
 import { getJwks, guestHandle, HANDLE_RE, mintToken, verifySupabaseJwt, verifyToken, type Identity } from './auth';
-import { dbConfig, getProfile, getRating } from './db';
+import { dbConfig, deleteExpiredAnonymous, getProfile, getRating } from './db';
 import { rateLimit } from './ratelimit';
 import type { Env } from './env';
 
@@ -9,6 +9,9 @@ export { Matchmaker } from './matchmaker-do';
 import { BOT_THINK_MS } from './table-do';
 
 const TABLE_CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+/** Anonymous records expire 6h after last activity (spec §Anonymous users). */
+const ANON_TTL_MS = 6 * 60 * 60 * 1000;
 
 function tableCode(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
@@ -210,5 +213,18 @@ export default {
     }
 
     return Response.json({ error: 'not_found' }, { status: 404 });
+  },
+
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const cfg = dbConfig(env);
+    if (!cfg) return; // staging/dev/CI: DB-less (no service key) → nothing to sweep
+    const cutoff = new Date(Date.now() - ANON_TTL_MS).toISOString();
+    // Never unhandled-throws: the sweep runs in waitUntil with a terminal
+    // catch, so a PostgREST error is logged and the next scheduled run retries.
+    ctx.waitUntil(
+      deleteExpiredAnonymous(cfg, cutoff)
+        .then((n) => console.log(`anon sweep: deleted ${n} expired anonymous record(s) older than ${cutoff}`))
+        .catch((err) => console.error('anon sweep failed', err)),
+    );
   },
 } satisfies ExportedHandler<Env>;

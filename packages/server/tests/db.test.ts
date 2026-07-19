@@ -3,6 +3,7 @@ import { fetchMock } from 'cloudflare:test';
 import {
   applyRatingUpdate,
   dbConfig,
+  deleteExpiredAnonymous,
   finishGame,
   getProfile,
   getRating,
@@ -123,6 +124,26 @@ describe('PostgREST calls', () => {
       .reply(204, '');
     await recordResult(CFG, { userId: 'u1', handle: 'H', isAnonymous: true, context: 'ranked', won: true });
     expect(JSON.parse(body)).toEqual({ p_user: 'u1', p_handle: 'H', p_anon: true, p_context: 'ranked', p_won: true });
+  });
+
+  it('deleteExpiredAnonymous calls the rpc with p_cutoff and returns the swept count', async () => {
+    let body = '';
+    fetchMock
+      .get(origin)
+      .intercept({
+        method: 'POST',
+        path: '/rest/v1/rpc/delete_expired_anonymous',
+        headers: (h) => h['apikey'] === 'sk-test' && h['authorization'] === 'Bearer sk-test',
+        body: (b) => {
+          body = String(b);
+          return true;
+        },
+      })
+      .reply(200, '136', { headers: { 'content-type': 'application/json' } });
+    const cutoff = '2026-07-18T00:00:00.000Z';
+    const n = await deleteExpiredAnonymous(CFG, cutoff);
+    expect(JSON.parse(body)).toEqual({ p_cutoff: cutoff });
+    expect(n).toBe(136);
   });
 
   it('getRating parses a row and returns null for missing players', async () => {

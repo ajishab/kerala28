@@ -59,7 +59,13 @@
       ,"routes": [
         { "pattern": "kerala28.com", "custom_domain": true },
         { "pattern": "www.kerala28.com", "custom_domain": true }
-      ]
+      ],
+      // Phase 1 anonymous-cleanup cron. FREE on the Workers plan (1 of 5
+      // account crons). PRODUCTION ONLY: triggers are per-env / non-inheritable,
+      // and staging/dev are DB-less (dbConfig() null → scheduled() no-ops), so a
+      // cron there would be pointless. Every 30 min → an anon record crossing
+      // the 6h mark is swept within ~30 min (spec §Architecture: within ~1h).
+      "triggers": { "crons": ["*/30 * * * *"] }
     },
     "staging": {
       "name": "kerala28-server-staging",
