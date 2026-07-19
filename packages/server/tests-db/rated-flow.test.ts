@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
-import { env, fetchMock } from 'cloudflare:test';
+import { env, fetchMock, runInDurableObject } from 'cloudflare:test';
 import type { ServerMsg } from '../src/protocol';
 import { WsClient } from '../tests/ws-helpers';
 
@@ -79,6 +79,19 @@ function driver(clients: WsClient[], onDone: () => void, guardMs = 25_000): Prom
 }
 
 describe('rated match rating updates', () => {
+  it('a rated (4-human) seat carries a startGame-assigned personality — so a botControlled takeover plays a real personality', async () => {
+    // The rated path seats 4 humans at /init, which funnels through startGame
+    // (the personality choke point). Every seat — humans included — gets a pool
+    // personality, so the seat a bot later takes over already carries one.
+    const stub = await ratedTable('rf-pers');
+    const personalities = await runInDurableObject(stub, (instance: unknown) =>
+      (instance as { seats: ({ personality?: string; isBot: boolean } | null)[] }).seats.map((s) => s?.personality),
+    );
+    expect(personalities).toHaveLength(4);
+    for (const p of personalities) expect(['Sharp', 'Bold', 'Wildcard']).toContain(p);
+  });
+
+
   it('all four connected players get one rating write each; winners up, losers down', async () => {
     ratingWrites.length = 0;
     const stub = await ratedTable('rf-a');

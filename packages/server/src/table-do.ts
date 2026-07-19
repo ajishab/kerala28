@@ -4,10 +4,14 @@ import {
   createGame,
   eventVisibleTo,
   legalMoves,
+  nextFloat,
   nextSeat,
+  PERSONALITIES,
+  seedFrom,
+  shuffle,
   viewFor,
 } from '@kerala28/engine';
-import type { GameEvent, GameState, Move, Seat } from '@kerala28/engine';
+import type { GameEvent, GameState, Move, PersonalityName, Seat } from '@kerala28/engine';
 import { DurableObject } from 'cloudflare:workers';
 import { parseClientMsg, PROTOCOL_VERSION, type SeatInfo, type ServerMsg } from './protocol';
 import {
@@ -38,6 +42,13 @@ export interface TableConfig {
    *  configs read back undefined → treated as false. Rematch successors never
    *  carry it (createSuccessor's /init body omits it) → reset to false per match. */
   allowLateJoin?: boolean;
+  /** Per-game entropy: seeds the deck AND the deterministic bot name shuffle +
+   *  personality assignment + per-decision variance, so a whole game replays
+   *  identically. Minted once at /init; legacy configs read back undefined →
+   *  startGame falls back to a fresh UUID (non-replayable, never crashes).
+   *  Rematch successors omit it in createSuccessor's /init body → each match
+   *  mints its own. */
+  seed?: string;
 }
 
 /** Server-side seat record. playerId never leaves the DO (publicSeats strips it). */
@@ -57,6 +68,12 @@ interface StoredSeat {
    *  the rematch humanGone gate apply unchanged; this flag's only job is
    *  making the takeover irreversible — handleWs refuses reclaim. */
   resigned: boolean;
+  /** Bot personality (server-internal — never on publicSeats/SeatInfo). Assigned
+   *  per game at startGame to EVERY seat (humans included, so a botControlled
+   *  takeover already carries one). Optional so legacy persisted seats rehydrate
+   *  cleanly (undefined → 'Sharp' at the call site); no LegacyStoredSeat /
+   *  rehydrateSeat change needed. */
+  personality?: PersonalityName;
 }
 
 /** Persisted-seat shape across deploys: seats may predate `everConnected`
@@ -107,7 +124,20 @@ export const BOT_THINK_MS = 650;
  *  persisted BEFORE each sleep so a fresh instance's alarm() resumes the bots
  *  — without it a solo bot game would freeze forever mid-bot-turn. */
 const BOT_WATCHDOG_SLACK_MS = 3_000;
+/** The four hand-drawn bot personas (each has an Avatar portrait). Shuffled
+ *  across the filled seats per game (seeded from config.seed) so seat order
+ *  varies game-to-game while every name still maps to a real portrait. */
 const BOT_NAMES: readonly string[] = ['Pathrose', 'Thankachen', 'Kuriakose', 'Thankamma'];
+const PERSONALITY_POOL: readonly PersonalityName[] = ['Sharp', 'Bold', 'Wildcard'];
+
+/** Stable per-DECISION seed: a deterministic function of the persisted game seed +
+ *  public game context (all present in this.state at both call sites), so Wildcard
+ *  variance differs move-to-move yet replays identically and tests are deterministic.
+ *  `seat` is in the key so two Wildcards on different seats never collide. */
+function botDecisionSeed(gameSeed: string, st: GameState, seat: Seat): number {
+  const completedTricks = st.trickCounts[0] + st.trickCounts[1];
+  return seedFrom(`${gameSeed}|${seat}|h${st.handNumber}|${st.phase}|p${st.passes}|t${completedTricks}|c${st.trick.length}`);
+}
 const EMOTE_INTERVAL_MS = 2_000;
 /** Idle-teardown grace: after a table becomes done (match over + fully flushed +
  *  no OPEN socket) its storage is reclaimed only once this window elapses, so a
@@ -179,6 +209,7 @@ export class GameTableV2 extends DurableObject<Env> {
       rated?: unknown;
       timings?: { turnMs?: unknown; reconnectMs?: unknown; botMs?: unknown };
       startDealer?: unknown;
+      seed?: unknown;
       players?: { playerId?: unknown; handle?: unknown; isAnonymous?: unknown; isBot?: unknown }[];
     };
     try {
@@ -220,6 +251,10 @@ export class GameTableV2 extends DurableObject<Env> {
       // 0..3 only; any other value (or absent) means seat 0 deals first.
       startDealer:
         body.startDealer === 1 || body.startDealer === 2 || body.startDealer === 3 ? body.startDealer : 0,
+      // Per-game entropy. Accept an explicit seed (deterministic tests) else mint
+      // one. Persisted with config → available at both bot call sites + across
+      // hibernation.
+      seed: typeof body.seed === 'string' ? body.seed : crypto.randomUUID(),
     };
     if (body.players) {
       this.seats = body.players.map((p) =>
@@ -296,10 +331,18 @@ export class GameTableV2 extends DurableObject<Env> {
       return Response.json({ error: 'not_seated' }, { status: 403 });
     }
     this.config.allowLateJoin = new URL(req.url).searchParams.get('allowLateJoin') === '1';
+    // Per-game shuffle of the four portrait names: Fisher–Yates yields a
+    // permutation, so the seats we fill get DISTINCT names in a game-varying
+    // order (every name still maps to a hand-drawn portrait). Keyed off
+    // config.seed → deterministic + replayable. Only ever fills null seats, so
+    // /init-supplied explicit bot handles are never overwritten. Personality is
+    // assigned later at the startGame choke point (assignPersonalities).
+    const [shuffledNames] = shuffle(BOT_NAMES, seedFrom(`${this.config.seed ?? this.config.tableId}|names`));
     let filled = 0;
+    let n = 0;
     for (const i of SEATS) {
       if (this.seats[i] === null) {
-        this.seats[i] = { playerId: null, handle: BOT_NAMES[i] ?? `Bot ${i}`, connected: true, isBot: true, botControlled: false, anon: false, everConnected: true, resigned: false };
+        this.seats[i] = { playerId: null, handle: shuffledNames[n++] ?? `Bot ${i}`, connected: true, isBot: true, botControlled: false, anon: false, everConnected: true, resigned: false };
         filled += 1;
       }
     }
@@ -450,7 +493,9 @@ export class GameTableV2 extends DurableObject<Env> {
         }
         const seat = this.state.turn;
         const legal = legalMoves(this.state, seat);
-        const move = chooseBotMove(viewFor(this.state, seat), legal);
+        const personality = PERSONALITIES[this.seats[seat]?.personality ?? 'Sharp'];
+        const seed = botDecisionSeed(this.config?.seed ?? this.config?.tableId ?? '', this.state, seat);
+        const move = chooseBotMove(viewFor(this.state, seat), legal, personality, seed);
         const error = await this.applyAndBroadcast(move);
         if (error) throw new Error(`bot produced illegal move: ${error}`);
       }
@@ -482,9 +527,15 @@ export class GameTableV2 extends DurableObject<Env> {
   private async startGame(): Promise<void> {
     if (!this.config) throw new Error('startGame before init');
     this.config.gameId = crypto.randomUUID();
-    const { state, events } = createGame(this.config.format, crypto.randomUUID(), this.config.startDealer ?? 0);
+    // Use the persisted per-game seed for the deck (makes the whole game
+    // replayable); legacy configs without a seed fall back to a fresh UUID.
+    const seed = this.config.seed ?? crypto.randomUUID();
+    const { state, events } = createGame(this.config.format, seed, this.config.startDealer ?? 0);
     this.state = state;
-    await this.persist(events);
+    // Single choke point for personality assignment: every seating path (fill-bots,
+    // /init players, rematch successor) funnels through startGame exactly once.
+    this.assignPersonalities(seed);
+    await this.persist(events); // persists config (with seed) + seats (with personality)
     this.broadcast(events);
     const cfg = dbConfig(this.env);
     if (cfg) {
@@ -493,6 +544,23 @@ export class GameTableV2 extends DurableObject<Env> {
     }
     await this.runBots();
     await this.armTurnTimer();
+  }
+
+  /** Draw an INDEPENDENT personality for every seat lacking one (a game can have
+   *  two Bolds). Keyed off the persisted game seed so the assignment replays.
+   *  Assigns to ALL seats — a human seat that later flips botControlled (reconnect
+   *  timeout or resign) then already carries a personality for the bot taking it
+   *  over, which is exactly how the RATED path gets personalities. */
+  private assignPersonalities(seed: string): void {
+    let s = seedFrom(`${seed}|pers`);
+    for (const i of SEATS) {
+      const seat = this.seats[i];
+      if (seat && seat.personality === undefined) {
+        let v: number;
+        [v, s] = nextFloat(s);
+        seat.personality = PERSONALITY_POOL[Math.floor(v * PERSONALITY_POOL.length)]!;
+      }
+    }
   }
 
   // ---- timers ---------------------------------------------------------
@@ -613,7 +681,9 @@ export class GameTableV2 extends DurableObject<Env> {
         // instance loss mid-runBots-sleep: either way, play exactly one move
         // for the stalled seat; runBots below resumes any remaining bot turns.
         const legal = legalMoves(this.state, turn.seat);
-        const move = chooseBotMove(viewFor(this.state, turn.seat), legal);
+        const personality = PERSONALITIES[this.seats[turn.seat]?.personality ?? 'Sharp'];
+        const seed = botDecisionSeed(this.config?.seed ?? this.config?.tableId ?? '', this.state, turn.seat);
+        const move = chooseBotMove(viewFor(this.state, turn.seat), legal, personality, seed);
         const error = await this.applyAndBroadcast(move);
         if (error) throw new Error(`timeout auto-play illegal: ${error}`);
         await this.runBots();
