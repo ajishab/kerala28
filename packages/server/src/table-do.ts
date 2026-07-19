@@ -78,6 +78,11 @@ export function rehydrateSeat(s: LegacyStoredSeat | null): StoredSeat | null {
 interface Timers {
   turn?: { deadline: number; seat: Seat; seq: number };
   reconnect: Partial<Record<Seat, number>>;
+  /** Idle-teardown deadline (doneSince + grace), multiplexed into the single DO
+   *  alarm slot alongside turn/reconnect. Present only while the table is
+   *  finished + fully flushed + has no OPEN socket; cleared the instant any of
+   *  those stops holding (e.g. a post-match reconnect). */
+  teardown?: number;
 }
 
 /** Hibernation attachment — the only state carried across DO hibernation per socket. */
@@ -104,6 +109,12 @@ export const BOT_THINK_MS = 650;
 const BOT_WATCHDOG_SLACK_MS = 3_000;
 const BOT_NAMES: readonly string[] = ['Pathrose', 'Thankachen', 'Kuriakose', 'Thankamma'];
 const EMOTE_INTERVAL_MS = 2_000;
+/** Idle-teardown grace: after a table becomes done (match over + fully flushed +
+ *  no OPEN socket) its storage is reclaimed only once this window elapses, so a
+ *  post-match reconnect (lingering to see the result) or a rematch handshake can
+ *  still find the DO. Floor of 5 min; always at least the table's own reconnect
+ *  window + 60 s (see teardownGraceMs). */
+const TEARDOWN_GRACE_MS = 5 * 60 * 1000;
 
 export class GameTable extends DurableObject<Env> {
   private config: TableConfig | null = null;
@@ -113,6 +124,10 @@ export class GameTable extends DurableObject<Env> {
   private timers: Timers = { reconnect: {} };
   // TODO(rematch): if a table ever hosts a second game (fresh config.gameId), flushedSeq must reset with it.
   private flushedSeq = 0;
+  /** Timestamp the table first became provably done (match over + fully flushed +
+   *  no OPEN socket). Persisted so the grace clock survives hibernation; null
+   *  whenever the table is not in that state. Drives timers.teardown. */
+  private doneSince: number | null = null;
   /** Per-seat last-emote timestamps. In-memory ONLY — an emote is never
    *  persisted (Global Constraint). Resets on DO hibernation/eviction, which
    *  at worst re-admits one early emote after a long-idle table wakes. */
@@ -131,7 +146,7 @@ export class GameTable extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
-      const stored = await ctx.storage.get(['config', 'seats', 'state', 'seq', 'timers', 'flushedSeq', 'rematchTableId']);
+      const stored = await ctx.storage.get(['config', 'seats', 'state', 'seq', 'timers', 'flushedSeq', 'rematchTableId', 'doneSince']);
       this.config = (stored.get('config') as TableConfig | undefined) ?? null;
       this.seats = ((stored.get('seats') as (LegacyStoredSeat | null)[] | undefined) ?? [null, null, null, null]).map(rehydrateSeat);
       this.state = (stored.get('state') as GameState | undefined) ?? null;
@@ -139,6 +154,7 @@ export class GameTable extends DurableObject<Env> {
       this.timers = (stored.get('timers') as Timers | undefined) ?? { reconnect: {} };
       this.flushedSeq = (stored.get('flushedSeq') as number | undefined) ?? 0;
       this.rematchTableId = (stored.get('rematchTableId') as string | undefined) ?? null;
+      this.doneSince = (stored.get('doneSince') as number | undefined) ?? null;
     });
   }
 
@@ -481,13 +497,85 @@ export class GameTable extends DurableObject<Env> {
 
   // ---- timers ---------------------------------------------------------
 
+  /** OPEN-socket liveness (hibernation-safe ground truth). A socket lingers in
+   *  getWebSockets() in CLOSING state through its close handshake (100 ms+ under
+   *  workerd — see Matchmaker.queue), so a plain .length over-counts a departed
+   *  client and would wrongly keep a done table alive (or block its wipe). */
+  private liveSocketCount(): number {
+    return this.ctx.getWebSockets().filter((w) => w.readyState === WebSocket.READY_STATE_OPEN).length;
+  }
+
+  /** Grace before a done table's storage is reclaimed — past its own reconnect
+   *  window and the rematch-handshake linger. */
+  private teardownGraceMs(): number {
+    return Math.max(TEARDOWN_GRACE_MS, (this.config?.timings.reconnectMs ?? 0) + 60_000);
+  }
+
+  /** Single-slot alarm multiplexer. Recomputes the idle-teardown deadline from
+   *  current state on every (re)schedule — so every caller (armTurnTimer,
+   *  webSocketClose, reconnect processing, resign, flush completion) keeps it in
+   *  sync with zero extra call sites — then sets the alarm to the EARLIEST of the
+   *  turn, reconnect, and teardown deadlines (or clears it when none remain). */
   private async scheduleAlarm(): Promise<void> {
+    // idleDone is the ARM gate: intentionally LOOSER than the FIRE gate
+    // provablyDone() — it omits the "no live reconnect window" check (cond. 6).
+    // Arm-loose / fire-strict: a stale reconnect window only delays the wipe
+    // (the alarm re-checks provablyDone() before deleting), never wrongly wipes.
+    const idleDone =
+      this.state !== null && this.state.winner !== null && this.flushedSeq === this.seq && this.liveSocketCount() === 0;
+    if (idleDone) {
+      if (this.doneSince === null) {
+        this.doneSince = Date.now();
+        await this.ctx.storage.put('doneSince', this.doneSince);
+      }
+      this.timers.teardown = this.doneSince + this.teardownGraceMs();
+    } else {
+      if (this.doneSince !== null) {
+        this.doneSince = null;
+        await this.ctx.storage.delete('doneSince');
+      }
+      this.timers.teardown = undefined;
+    }
     await this.ctx.storage.put('timers', this.timers);
     const deadlines: number[] = [];
     if (this.timers.turn) deadlines.push(this.timers.turn.deadline);
     for (const d of Object.values(this.timers.reconnect)) if (typeof d === 'number') deadlines.push(d);
+    if (typeof this.timers.teardown === 'number') deadlines.push(this.timers.teardown);
     if (deadlines.length === 0) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.min(...deadlines));
+  }
+
+  /** Teardown safety predicate (lifecycle.md §6). ALL must hold; when uncertain,
+   *  KEEP data. Condition 4 (no flush in flight) is structural — teardown fires
+   *  only from the alarm and condition 2 (flushedSeq === seq) is true only once
+   *  the final waitUntil flush landed. Condition 5 (past grace) is the
+   *  `deadline <= now` gate at the call site. */
+  private provablyDone(): boolean {
+    return (
+      this.state !== null &&
+      this.state.winner !== null && // 1: match over
+      this.flushedSeq === this.seq && // 2: fully flushed
+      this.liveSocketCount() === 0 && // 3: no live connections
+      Object.values(this.timers.reconnect).every((d) => typeof d !== 'number') // 6: no live reconnect window
+    );
+  }
+
+  /** Reset in-memory state to the fresh-ctor defaults after deleteAll(), so a
+   *  request racing in post-teardown behaves exactly like a brand-new DO
+   *  (config === null → no_such_table) instead of operating on stale memory whose
+   *  backing storage is gone (which persistSeats would re-create as corrupt). */
+  private resetInMemory(): void {
+    this.config = null;
+    this.seats = [null, null, null, null];
+    this.state = null;
+    this.seq = 0;
+    this.timers = { reconnect: {} };
+    this.flushedSeq = 0;
+    this.rematchTableId = null;
+    this.doneSince = null;
+    this.emoteLast = {};
+    this.rematchCreate = null;
+    this.botsRunning = false;
   }
 
   private async armTurnTimer(): Promise<void> {
@@ -544,7 +632,17 @@ export class GameTable extends DurableObject<Env> {
         }
       }
     }
-    await this.armTurnTimer(); // also persists timers + schedules next earliest deadline
+    await this.armTurnTimer(); // also persists timers + schedules next earliest deadline (incl. teardown)
+    // Idle teardown — LAST, after any auto-play / bot takeover above (which would
+    // have cleared timers.teardown via scheduleAlarm by resuming the match). Wipe
+    // only a provably-done table whose grace has elapsed. deleteAll also clears
+    // the alarm (compat_date 2026-06-01 >= 2026-02-24). resetInMemory makes a
+    // post-teardown request behave like a fresh DO.
+    const teardown = this.timers.teardown;
+    if (typeof teardown === 'number' && teardown <= now && this.provablyDone()) {
+      await this.ctx.storage.deleteAll();
+      this.resetInMemory();
+    }
   }
 
   // ---- persistence --------------------------------------------------------
@@ -671,6 +769,15 @@ export class GameTable extends DurableObject<Env> {
     // residue. Also shrinks the O(n) re-list to unflushed-only.
     const pruned = [...stored.keys()].filter((key) => Number(key.slice(3)) <= this.flushedSeq);
     if (pruned.length > 0) await this.ctx.storage.delete(pruned);
+    // TEARDOWN arm: if this flush just completed the final batch of a finished,
+    // empty table, arm the idle-teardown alarm now — nothing else will (a done
+    // table has no turn/reconnect deadline). scheduleAlarm recomputes the
+    // teardown deadline from current state and no-ops if a client is still OPEN.
+    // A persistently-FAILED final flush (flushedSeq !== seq after match_won, with
+    // no further hand boundary to re-trigger a flush) never reaches here, so
+    // idleDone stays false and that table is intentionally NEVER torn down —
+    // keep-data: its unflushed ev: log outlives the leak rather than risk loss.
+    if (this.state && this.state.winner !== null) await this.scheduleAlarm();
   }
 
   private async finalizeMatch(
@@ -783,6 +890,11 @@ export class GameTable extends DurableObject<Env> {
     const server = pair[1];
     server.serializeAttachment({ seat: seat as Seat, playerId } satisfies Attachment);
     this.ctx.acceptWebSocket(server, [String(seat)]);
+    // Post-match reconnect: armTurnTimer above ran BEFORE acceptWebSocket (this
+    // socket not yet in getWebSockets()), so on a finished table it may have
+    // (re)armed idle-teardown against a stale grace clock. Re-run the scheduler
+    // now that this OPEN socket is live to clear doneSince/teardown.
+    if (this.state && this.state.winner !== null) void this.scheduleAlarm();
 
     this.send(server, this.msgFor(seat as Seat, null));
     // Liveness kick: if the instance was lost mid-runBots-sleep (bot on turn,
@@ -919,8 +1031,13 @@ export class GameTable extends DurableObject<Env> {
     s.connected = false;
     if (this.config && this.state && this.state.winner === null && !s.isBot && !s.resigned) {
       this.timers.reconnect[seat] = Date.now() + this.config.timings.reconnectMs;
-      await this.scheduleAlarm();
     }
+    // Always (re)schedule: on a live match this commits the reconnect window just
+    // set; on a FINISHED table this is where the idle-teardown alarm first arms
+    // once the last OPEN socket is gone (a done table carries no turn/reconnect
+    // deadline otherwise). liveSocketCount() ignores this socket — it is
+    // CLOSING/CLOSED here, not OPEN.
+    await this.scheduleAlarm();
     await this.persistSeats();
     this.broadcastSeats();
   }
