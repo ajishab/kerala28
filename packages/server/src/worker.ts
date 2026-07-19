@@ -53,7 +53,7 @@ function identityHeaders(id: Identity): Headers {
 }
 
 function tableStub(env: Env, code: string) {
-  return env.GAME_TABLE.get(env.GAME_TABLE.idFromName(code));
+  return env.GAME_TABLE_V2.get(env.GAME_TABLE_V2.idFromName(code));
 }
 
 export default {

@@ -20,7 +20,7 @@ beforeAll(() => {
 afterAll(() => fetchMock.deactivate());
 
 function stubFor(name: string) {
-  return env.GAME_TABLE.get(env.GAME_TABLE.idFromName(name));
+  return env.GAME_TABLE_V2.get(env.GAME_TABLE_V2.idFromName(name));
 }
 
 async function botMatchToWinner(stub: DurableObjectStub, playerId: string): Promise<WsClient> {

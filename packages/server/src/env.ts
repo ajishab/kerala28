@@ -2,7 +2,7 @@ import type { GameTableV2 } from './table-do';
 import type { Matchmaker } from './matchmaker-do';
 
 export interface Env {
-  GAME_TABLE: DurableObjectNamespace<GameTableV2>;
+  GAME_TABLE_V2: DurableObjectNamespace<GameTableV2>;
   MATCHMAKER: DurableObjectNamespace<Matchmaker>;
   DEV_AUTH_SECRET: string;
   /** Supabase project URL + service_role key. Both optional: when absent the

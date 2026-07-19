@@ -122,7 +122,7 @@ export class Matchmaker extends DurableObject<Env> {
       players.forEach((p, idx) => {
         ordered[seats[idx]!] = { playerId: p.a.playerId, handle: p.a.handle, isAnonymous: p.a.isAnonymous };
       });
-      const stub = this.env.GAME_TABLE.get(this.env.GAME_TABLE.idFromName(tableId));
+      const stub = this.env.GAME_TABLE_V2.get(this.env.GAME_TABLE_V2.idFromName(tableId));
       const res = await stub.fetch('https://do/init', {
         method: 'POST',
         body: JSON.stringify({ tableId, format, rated: true, players: ordered, timings: { botMs: BOT_THINK_MS } }),

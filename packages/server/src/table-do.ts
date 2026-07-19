@@ -1004,7 +1004,7 @@ export class GameTableV2 extends DurableObject<Env> {
     // seat after this match's last dealer, so a rematch changes who deals/leads
     // (createGame resets to seat 0 without this).
     const startDealer = nextSeat(this.state?.dealer ?? 0);
-    const stub = this.env.GAME_TABLE.get(this.env.GAME_TABLE.idFromName(successorId));
+    const stub = this.env.GAME_TABLE_V2.get(this.env.GAME_TABLE_V2.idFromName(successorId));
     const created = await stub.fetch('https://do/init', {
       method: 'POST',
       body: JSON.stringify({

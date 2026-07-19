@@ -4,7 +4,7 @@ import type { GameState } from '@kerala28/engine';
 import { WsClient } from './ws-helpers';
 
 function stubFor(name: string) {
-  return env.GAME_TABLE.get(env.GAME_TABLE.idFromName(name));
+  return env.GAME_TABLE_V2.get(env.GAME_TABLE_V2.idFromName(name));
 }
 
 async function tableWithTimings(name: string, timings: { turnMs?: number; reconnectMs?: number }) {

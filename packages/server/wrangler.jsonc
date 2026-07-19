@@ -21,7 +21,7 @@
   //   pnpm run deploy:staging   (staging: API only, DB-less)
   "durable_objects": {
     "bindings": [
-      { "name": "GAME_TABLE", "class_name": "GameTableV2" },
+      { "name": "GAME_TABLE_V2", "class_name": "GameTableV2" },
       { "name": "MATCHMAKER", "class_name": "Matchmaker" }
     ]
   },
@@ -31,9 +31,12 @@
     { "tag": "v1", "new_sqlite_classes": ["GameTable", "Matchmaker"] },
     {
       // Reclaim the pre-launch GameTable DO backlog: destroy the old namespace
-      // (deleted_classes = old name) + provision a fresh empty one (new_sqlite_classes
-      // = new name), re-pointed to via the unchanged GAME_TABLE binding. Matchmaker
-      // is deliberately ABSENT from every field here — untouched. Top-level = all envs.
+      // (deleted_classes = GameTable) + provision a fresh empty one (new_sqlite_classes
+      // = GameTableV2). Cloudflare forbids deleting a class whose binding is merely
+      // repointed (error 10061), so the OLD binding name GAME_TABLE is fully removed:
+      // the fresh class is served under a NEW binding name GAME_TABLE_V2 (see the
+      // durable_objects blocks). Matchmaker is deliberately ABSENT from every field
+      // here — untouched. Top-level = all envs.
       "tag": "v2",
       "deleted_classes": ["GameTable"],
       "new_sqlite_classes": ["GameTableV2"]
@@ -48,7 +51,7 @@
       // Non-inheritable: DO bindings must be redeclared per environment.
       "durable_objects": {
         "bindings": [
-          { "name": "GAME_TABLE", "class_name": "GameTableV2" },
+          { "name": "GAME_TABLE_V2", "class_name": "GameTableV2" },
           { "name": "MATCHMAKER", "class_name": "Matchmaker" }
         ]
       },
@@ -87,7 +90,7 @@
       "vars": { "SUPABASE_URL": "https://ltpsgndxoyqoojrrqmer.supabase.co" },
       "durable_objects": {
         "bindings": [
-          { "name": "GAME_TABLE", "class_name": "GameTableV2" },
+          { "name": "GAME_TABLE_V2", "class_name": "GameTableV2" },
           { "name": "MATCHMAKER", "class_name": "Matchmaker" }
         ]
       }

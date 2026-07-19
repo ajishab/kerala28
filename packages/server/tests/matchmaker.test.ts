@@ -26,7 +26,7 @@ async function queueSocket(playerId: string, format: 3 | 6, rating: number) {
 }
 
 async function tableSeatIds(tableId: string): Promise<(string | null | undefined)[]> {
-  const stub = env.GAME_TABLE.get(env.GAME_TABLE.idFromName(tableId));
+  const stub = env.GAME_TABLE_V2.get(env.GAME_TABLE_V2.idFromName(tableId));
   const seats = await runInDurableObject(stub, (_i, s) =>
     s.storage.get<({ playerId: string | null } | null)[]>('seats'),
   );
@@ -80,7 +80,7 @@ describe('Matchmaker', () => {
     expect(tableIds.size).toBe(1);
     expect(new Set(results.map((r) => r.seat)).size).toBe(4);
     const tableId = results[0]!.tableId;
-    const stub = env.GAME_TABLE.get(env.GAME_TABLE.idFromName(tableId));
+    const stub = env.GAME_TABLE_V2.get(env.GAME_TABLE_V2.idFromName(tableId));
     const state = await runInDurableObject(stub, (_i, s) => s.storage.get<GameState>('state'));
     expect(state?.phase).toBe('bidding');
     expect(state?.target).toBe(3);
@@ -134,7 +134,7 @@ describe('Matchmaker', () => {
     expect(new Set(results.map((r) => r.seat)).size).toBe(4);
     // The created table's roster must hold 4 distinct playerIds, with r1 exactly once.
     const tableId = results[0]!.tableId;
-    const stub = env.GAME_TABLE.get(env.GAME_TABLE.idFromName(tableId));
+    const stub = env.GAME_TABLE_V2.get(env.GAME_TABLE_V2.idFromName(tableId));
     const seats = await runInDurableObject(stub, (_i, s) =>
       s.storage.get<({ playerId: string | null } | null)[]>('seats'),
     );

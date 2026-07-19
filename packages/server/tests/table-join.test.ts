@@ -3,7 +3,7 @@ import { env, runInDurableObject } from 'cloudflare:test';
 import type { GameState } from '@kerala28/engine';
 
 function stubFor(name: string) {
-  return env.GAME_TABLE.get(env.GAME_TABLE.idFromName(name));
+  return env.GAME_TABLE_V2.get(env.GAME_TABLE_V2.idFromName(name));
 }
 
 function init(stub: DurableObjectStub, body: Record<string, unknown>) {
