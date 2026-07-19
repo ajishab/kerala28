@@ -33,6 +33,18 @@ Dashboard → SQL Editor → paste the full contents of
 `supabase/migrations/0001_init.sql` → Run. Re-running is safe for the
 tables (`if not exists`) and functions (`create or replace`).
 
+## 3a. Apply the anonymous-cleanup migration (Phase 1)
+
+Dashboard → SQL Editor → paste the full contents of
+`supabase/migrations/0002_anon_cleanup.sql` → Run (executes as `postgres`,
+which owns the `auth` schema — required so `delete_expired_anonymous` can
+delete anonymous `auth.users` rows). Re-running is safe. This adds the
+`public.users.last_active` column, bumps it inside `record_result`, and
+creates the `service_role`-only `delete_expired_anonymous(timestamptz)`
+cleanup function invoked by the `kerala28-server` cron (see the Phase 1 plan
+`docs/superpowers/plans/2026-07-18-phase1-anon-cleanup.md`). Must be applied
+BEFORE the cron deploy so the rpc exists when the first scheduled run fires.
+
 ## 4. Wire the Worker
 
 Secrets (Dashboard → Project Settings → API Keys):
