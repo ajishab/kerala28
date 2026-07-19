@@ -135,7 +135,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
           },
           {
             term: 'Bid / contract',
-            def: 'Before play, you promise how many of the 28 points your team will capture. The highest promise becomes the contract you must live up to.',
+            def: 'Before play, you bet how many of the 28 points your team will capture. The highest bet becomes the contract you must live up to.',
           },
         ],
       },
@@ -152,7 +152,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
       { block: 'flow', steps: ['Bid for the contract', 'Choose a secret trump', 'Play eight tricks', 'Score the hand'] },
       {
         block: 'p',
-        text: 'The highest bidder wins the contract, picks the trump suit in secret, and then all eight tricks are played out. At the end you count the points your team captured to see if the contract was met. Bids run from 14 up to 28; a bid of 20 to 24 is called an honours bid — a bigger promise, worth more when you make it.',
+        text: 'The highest bidder wins the contract, picks the trump suit in secret, and then all eight tricks are played out. At the end you count the points your team captured to see if the contract was met. Bids run from 14 up to 28; a bid of 20 to 24 is called an honours bid — a bigger bet, worth more when you make it.',
       },
       {
         block: 'p',
@@ -164,7 +164,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     kind: 'table',
     title: 'Four cards, then bid',
     caption:
-      'A hand opens with just 4 cards each (you get 8 in total, dealt in two rounds). Your bid is a promise: name how many of the deck’s 28 points your team will capture — 14 is the smallest promise allowed. As the opener you cannot pass, so you must name a number.',
+      'A hand opens with just 4 cards each (you get 8 in total, dealt in two rounds). Your bid is a bet: name how many of the deck’s 28 points your team will capture — 14 is the smallest bet allowed. As the opener you cannot pass, so you must name a number.',
     msg: state(view({}), OPENING_BIDS),
   },
   {
