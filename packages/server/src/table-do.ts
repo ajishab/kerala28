@@ -116,7 +116,7 @@ const EMOTE_INTERVAL_MS = 2_000;
  *  window + 60 s (see teardownGraceMs). */
 const TEARDOWN_GRACE_MS = 5 * 60 * 1000;
 
-export class GameTable extends DurableObject<Env> {
+export class GameTableV2 extends DurableObject<Env> {
   private config: TableConfig | null = null;
   private seats: (StoredSeat | null)[] = [null, null, null, null];
   private state: GameState | null = null;

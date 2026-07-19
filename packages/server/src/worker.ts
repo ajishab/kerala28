@@ -4,7 +4,7 @@ import { dbConfig, deleteExpiredAnonymous, getProfile, getRating } from './db';
 import { rateLimit } from './ratelimit';
 import type { Env } from './env';
 
-export { GameTable } from './table-do';
+export { GameTableV2 } from './table-do';
 export { Matchmaker } from './matchmaker-do';
 import { BOT_THINK_MS } from './table-do';
 
@@ -175,7 +175,7 @@ export default {
       // assigned by the Matchmaker for ranked tables (matchmaker-do.ts tryMatch:
       // `tableId: crypto.randomUUID()`). The bounded charset below covers both,
       // rejecting garbage early (before any DO fetch round trip) and bounding
-      // what can ever reach idFromName; the GameTable DO itself still 404s
+      // what can ever reach idFromName; the GameTableV2 DO itself still 404s
       // ("no_such_table") for any well-formed id that was never initialized.
       const tableMatch = url.pathname.match(/^\/api\/tables\/([A-Za-z0-9-]{1,64})\/(join|fill-bots|resign|takeover|ws)$/);
       if (tableMatch) {
