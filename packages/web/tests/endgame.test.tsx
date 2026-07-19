@@ -24,13 +24,15 @@ describe('HandResult overlay', () => {
       <HandResult
         cue={cueOf({ hand: 1, bidder: 0, bid: 16, points: 19, made: true, delta: 1, cot: false })}
         seats={mkSeats()}
-        view={mkView()}
+        view={mkView({ scores: [3, 1], target: 5 })}
         onDismiss={onDismiss}
       />,
     );
     expect(screen.getByTestId('hand-result').textContent).toContain('Bid made');
     expect(screen.getByText(/You bid 16 and took 19 points/)).toBeTruthy();
     expect(screen.getByTestId('hand-delta').textContent).toBe('Your team +1 game point');
+    // the updated match tally is shown so you can track standings hand-to-hand
+    expect(screen.getByTestId('hand-match-score').textContent).toBe('Match now: Us 3 · Them 1 — first to 5');
     act(() => screen.getByText('Continue').click());
     expect(onDismiss).toHaveBeenCalledWith(7);
   });

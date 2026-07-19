@@ -1,4 +1,4 @@
-import { teamOf, type SeatView } from '@kerala28/engine';
+import { teamOf, type SeatView, type Team } from '@kerala28/engine';
 import { isHonoursBid } from '../cards';
 import type { SeatInfo } from '../protocol';
 import type { Cue } from '../tableStore';
@@ -20,6 +20,8 @@ export function HandResult({ cue, seats, view, onDismiss }: HandResultProps) {
   const bidderName =
     r.bidder === view.seat ? 'You' : (seats?.find((s) => s.seat === r.bidder)?.handle ?? `Seat ${r.bidder}`);
   const mine = teamOf(r.bidder) === teamOf(view.seat);
+  const myTeam = teamOf(view.seat);
+  const otherTeam = (1 - myTeam) as Team;
   const signed = `${r.delta >= 0 ? '+' : ''}${r.delta}`;
   const unit = Math.abs(r.delta) === 1 ? 'game point' : 'game points';
   return (
@@ -39,6 +41,9 @@ export function HandResult({ cue, seats, view, onDismiss }: HandResultProps) {
       </p>
       <p data-testid="hand-delta">
         {mine ? 'Your team' : 'Their team'} {signed} {unit}
+      </p>
+      <p class="hand-match-score" data-testid="hand-match-score">
+        Match now: Us {view.scores[myTeam]} · Them {view.scores[otherTeam]} — first to {view.target}
       </p>
       <button class="btn primary" onClick={() => onDismiss(cue.id)}>
         Continue

@@ -29,8 +29,8 @@ export function StatusStrip({ view, seats }: StatusStripProps) {
       <span data-testid="points-cell">
         Us {view.capturedPoints[myTeam]} · Them {view.capturedPoints[otherTeam]} / {TOTAL_POINTS}
       </span>
-      <span data-testid="score-cell">
-        Match {view.scores[0]} : {view.scores[1]} → {view.target}
+      <span class="score-cell" data-testid="score-cell">
+        Match Us {view.scores[myTeam]} · Them {view.scores[otherTeam]} · first to {view.target}
       </span>
     </div>
   );

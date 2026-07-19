@@ -180,7 +180,7 @@ describe('status strip', () => {
     renderTable({ view, seats: mkSeats() });
     expect(screen.getByTestId('bid-cell').textContent).toBe('Bid 16 — You');
     expect(screen.getByTestId('points-cell').textContent).toBe('Us 9 · Them 6 / 28');
-    expect(screen.getByTestId('score-cell').textContent).toBe('Match -2 : 4 → 6');
+    expect(screen.getByTestId('score-cell').textContent).toBe('Match Us -2 · Them 4 · first to 6');
   });
 
   it('a 20–24 contract reads as Honours; <20 is unchanged', () => {

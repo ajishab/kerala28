@@ -401,6 +401,10 @@ h1, h2 { margin: 0.2em 0; }
   background: transparent; box-shadow: none;
   padding: 6px 10px; font-size: 0.85rem;
 }
+/* The match score is the "who's winning" line — weight it so it reads at a
+   glance in the crowded strip, tabular figures so it doesn't jitter. */
+.status-strip .score-cell { font-weight: 700; font-variant-numeric: tabular-nums; }
+.hand-match-score { margin-top: 4px; font-weight: 600; color: var(--paper-dim); font-variant-numeric: tabular-nums; }
 .trump-chip {
   background: rgba(246, 241, 227, 0.16); border-radius: var(--radius-pill); padding: 0 10px;
   font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: var(--ls-caps);
