@@ -6,6 +6,16 @@
 > (as `init_kerala28_schema`) and the RLS/rpc lockdown is live-verified (anon
 > write rpc -> 401, anon reads -> empty sets). Remaining manual steps: enable
 > anonymous sign-ins (step 2) and copy the secret key into the Worker (step 4).
+>
+> **Status (2026-07-18): 0002 ANON-CLEANUP APPLIED + BACKLOG SWEPT.** Migration
+> `0002_anon_cleanup.sql` is live: `public.users.last_active` (bumped in
+> `record_result`) + the `service_role`-only `delete_expired_anonymous(timestamptz)`
+> cleanup function. First sweep at a 6h cutoff deleted **126** stale anonymous
+> users (idempotent re-run = 0; **0** permanent accounts existed/were touched; 9
+> recently-active anons < 6h correctly spared; leftovers = 0). The
+> `kerala28-server` Cloudflare cron `*/30 * * * *` is deployed and registered
+> (deploy output: `schedule: */30 * * * *`), so anon records now auto-expire ~6h
+> after last activity. See `docs/superpowers/plans/2026-07-18-phase1-anon-cleanup.md`.
 
 Kerala28 uses one free-tier Supabase project for auth (anonymous guests +
 account upgrade) and Postgres (games, event logs, records, ratings).
