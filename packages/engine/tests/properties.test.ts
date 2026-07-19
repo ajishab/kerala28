@@ -3,7 +3,8 @@ import { createGame } from '../src/deal';
 import { applyMove } from '../src/engine';
 import { legalMoves } from '../src/legal';
 import { viewFor } from '../src/redact';
-import { chooseBotMove } from '../src/bot';
+import { chooseBotMove, PERSONALITIES } from '../src/bot';
+import { seedFrom } from '../src/rng';
 
 describe('engine properties', () => {
   it('every hand accounts for exactly 28 captured points (60 bot matches, target 1)', () => {
@@ -58,4 +59,26 @@ describe('engine properties', () => {
     }
     expect(s.phase).toBe('match_complete');
   });
+
+  it('chooseBotMove returns a legal move for EVERY personality and seed, and matches terminate', () => {
+    const names = Object.keys(PERSONALITIES) as (keyof typeof PERSONALITIES)[];
+    for (const name of names) {
+      for (let g = 0; g < 40; g++) {
+        let s = createGame(6, `legal-${name}-${g}`).state;
+        let guard = 0;
+        while (s.phase !== 'match_complete' && guard++ < 20000) {
+          const legal = legalMoves(s, s.turn);
+          const seed = seedFrom(
+            `${name}-${g}-h${s.handNumber}-${s.phase}-p${s.passes}-t${s.trickCounts[0] + s.trickCounts[1]}-c${s.trick.length}-${s.turn}`,
+          );
+          const move = chooseBotMove(viewFor(s, s.turn), legal, PERSONALITIES[name], seed);
+          expect(legal).toContainEqual(move); // THE safety invariant
+          const r = applyMove(s, move);
+          if (!r.ok) throw new Error(r.error);
+          s = r.state;
+        }
+        expect(s.phase).toBe('match_complete'); // and it terminates under every personality
+      }
+    }
+  }, 60000); // 3 personalities × 40 full matches — generous ceiling over the ~8s it takes
 });
