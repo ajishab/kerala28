@@ -713,6 +713,56 @@ h1, h2 { margin: 0.2em 0; }
    one-viewport play-column floor. */
 .tutorial-stage .game-col { min-height: unset; }
 
+/* ===== intro (prose) steps — background + gentle grounding before the
+   hands-on walkthrough. Same chrome/kasavu idiom as the rest of the app. ===== */
+.how-intro { display: flex; flex-direction: column; gap: 14px; }
+.how-intro p { margin: 0; color: var(--text-mid); line-height: 1.55; }
+
+/* who-plays diagram: partner across the top, opponents left/right, you at the
+   foot of the table. "You" wears the turn-glow so the seat you take is obvious. */
+.intro-seating {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 16px; background: var(--chrome-2);
+  border: 1px solid var(--chrome-line-strong); border-radius: var(--radius-lg);
+}
+.intro-seating .seat-row { display: flex; gap: 10px; width: 100%; justify-content: space-between; }
+.seat-chip {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 8px 14px; min-width: 108px; text-align: center;
+  border-radius: var(--radius); border: 1px solid var(--chrome-line-strong);
+  background: var(--chrome-1); color: var(--text-hi); font-weight: var(--fw-med);
+}
+.seat-chip .seat-role {
+  font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: var(--ls-caps);
+  color: var(--text-mid); font-weight: var(--fw-reg);
+}
+.seat-chip.you { border-color: var(--kasavu); box-shadow: var(--ring-turn); }
+.seat-chip.you .seat-role { color: var(--glow); }
+.seat-chip.partner { border-color: var(--kasavu-line); }
+.seat-chip.partner .seat-role { color: var(--kasavu); }
+
+/* glossary: term picked out in kasavu, plain definition under it */
+.intro-glossary { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.intro-term {
+  border-left: 2px solid var(--kasavu-line); padding-left: 12px;
+}
+.intro-term dt { color: var(--glow); font-weight: var(--fw-bold); }
+.intro-term dd { margin: 2px 0 0; color: var(--text-mid); line-height: 1.5; }
+
+/* a hand is a genuine sequence, so the flow is numbered */
+.intro-flow { list-style: none; counter-reset: flow; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.intro-flow li {
+  counter-increment: flow; position: relative; padding: 8px 12px 8px 44px;
+  background: var(--chrome-2); border: 1px solid var(--chrome-line-strong);
+  border-radius: var(--radius); color: var(--text-hi); font-weight: var(--fw-med);
+}
+.intro-flow li::before {
+  content: counter(flow); position: absolute; left: 8px; top: 50%; transform: translateY(-50%);
+  width: 26px; height: 26px; display: grid; place-items: center;
+  background: var(--accent); color: var(--accent-ink); border-radius: var(--radius-pill);
+  font-weight: var(--fw-black); font-size: var(--fs-sm);
+}
+
 /* >=900px: bigger cards on the wider felt (direction §3.3) */
 @media (min-width: 900px) {
   :root { --card-w: 66px; --card-h: 93px; --hand-h: 106px; }

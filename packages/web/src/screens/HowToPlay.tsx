@@ -3,7 +3,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { RANK_POINTS, TOTAL_POINTS } from '../cards';
 import type { Route } from '../router';
 import { initialTableState, reduceTable, type TableUiState } from '../tableStore';
-import { TUTORIAL_STEPS } from '../tutorial';
+import { TUTORIAL_STEPS, type IntroBlock } from '../tutorial';
 import { TableView } from './Table';
 
 export interface HowToPlayProps {
@@ -11,6 +11,61 @@ export interface HowToPlayProps {
 }
 
 const noop = (): void => undefined;
+
+/** The 2×2 table, drawn once for the intro's "who plays" block. You sit at the
+ *  bottom with your partner across; the other pair are the opponents. */
+function SeatingDiagram() {
+  return (
+    <div class="intro-seating" data-testid="intro-seating" aria-hidden="true">
+      <div class="seat-chip partner">
+        <span class="seat-role">Your partner</span>
+        Kuriakose
+      </div>
+      <div class="seat-row">
+        <div class="seat-chip foe">
+          <span class="seat-role">Opponent</span>
+          Thankachen
+        </div>
+        <div class="seat-chip foe">
+          <span class="seat-role">Opponent</span>
+          Thankamma
+        </div>
+      </div>
+      <div class="seat-chip you">
+        <span class="seat-role">You</span>
+        Your seat
+      </div>
+    </div>
+  );
+}
+
+function IntroBlockView({ b }: { b: IntroBlock }) {
+  switch (b.block) {
+    case 'p':
+      return <p>{b.text}</p>;
+    case 'seating':
+      return <SeatingDiagram />;
+    case 'glossary':
+      return (
+        <dl class="intro-glossary">
+          {b.items.map((it) => (
+            <div key={it.term} class="intro-term">
+              <dt>{it.term}</dt>
+              <dd>{it.def}</dd>
+            </div>
+          ))}
+        </dl>
+      );
+    case 'flow':
+      return (
+        <ol class="intro-flow">
+          {b.steps.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ol>
+      );
+  }
+}
 
 /** Interactive tutorial (G1): replays the canned ServerMsg script through the
  *  REAL reducer and TableView — zero bespoke rendering, works fully offline,
@@ -38,8 +93,16 @@ export function HowToPlay({ navigate }: HowToPlayProps) {
           Skip
         </button>
       </header>
-      <p class="how-caption">{step.caption}</p>
-      {state !== null ? (
+      {step.kind === 'intro' ? (
+        <section class="how-intro" data-testid="tutorial-intro">
+          {step.blocks.map((b, k) => (
+            <IntroBlockView key={k} b={b} />
+          ))}
+        </section>
+      ) : (
+        <p class="how-caption">{step.caption}</p>
+      )}
+      {step.kind === 'table' && state !== null ? (
         <div class="tutorial-stage" style="pointer-events:none">
           <TableView
             state={state}
@@ -64,7 +127,7 @@ export function HowToPlay({ navigate }: HowToPlayProps) {
             onToggleSound={noop}
           />
         </div>
-      ) : (
+      ) : step.kind === 'ranks' ? (
         <table class="rank-table" data-testid="rank-table">
           <thead>
             <tr>
@@ -85,7 +148,7 @@ export function HowToPlay({ navigate }: HowToPlayProps) {
             </tr>
           </tbody>
         </table>
-      )}
+      ) : null}
       <nav class="how-nav">
         <button class="btn" disabled={i === 0} onClick={() => setI(i - 1)}>
           Back

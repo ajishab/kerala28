@@ -50,23 +50,128 @@ const OPENING_BIDS: Move[] = Array.from({ length: 15 }, (_, i) => ({ type: 'BID'
 const plays = (cards: readonly SeatView['hand'][number][]): Move[] =>
   cards.map((card) => ({ type: 'PLAY', seat: 0, card }));
 
+/** A block inside a prose `intro` step. Kept to a tiny, typed vocabulary so the
+ *  intro stays skimmable and renders without any bespoke HTML strings. */
+export type IntroBlock =
+  | { block: 'p'; text: string }
+  | { block: 'seating' }
+  | { block: 'glossary'; items: readonly { term: string; def: string }[] }
+  | { block: 'flow'; steps: readonly string[] };
+
 export type TutorialStep =
+  | { kind: 'intro'; title: string; blocks: readonly IntroBlock[] }
   | { kind: 'table'; title: string; caption: string; msg: ServerMsg }
   | { kind: 'ranks'; title: string; caption: string };
 
 export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   {
+    kind: 'intro',
+    title: 'A card game from Kerala',
+    blocks: [
+      {
+        block: 'p',
+        text: 'Kerala 28 is a partnership card game from Kerala, in South India — the kind of game families gather around one table to play. If you have never played a card game like this, you are exactly who this guide is for.',
+      },
+      {
+        block: 'p',
+        text: 'Four players sit as two teams of two. You and your partner sit across from each other; the other two players are the opposing team. Tonight your table is you and three regulars: Thankachen, Kuriakose, and Thankamma.',
+      },
+      { block: 'seating' },
+      {
+        block: 'p',
+        text: 'You and your partner share everything you win — you succeed or fall short together, as one team.',
+      },
+    ],
+  },
+  {
+    kind: 'intro',
+    title: 'Why it is called 28',
+    blocks: [
+      {
+        block: 'p',
+        text: 'The game uses a short 32-card deck: just the A, K, Q, J, 10, 9, 8 and 7 in each of the four suits. The low cards (2 through 6) are set aside.',
+      },
+      {
+        block: 'p',
+        text: 'Only a few cards are worth points. Count them up across all four suits and the whole deck is worth exactly 28 points — which is how the game got its name. The rest of the cards are worth zero, but you still play them.',
+      },
+      {
+        block: 'glossary',
+        items: [
+          { term: 'Jack = 3 points', def: 'The most valuable card in every suit.' },
+          { term: '9 = 2 points', def: 'The second most valuable.' },
+          { term: 'Ace = 1 point', def: 'Worth a single point.' },
+          { term: '10 = 1 point', def: 'Also worth a single point.' },
+        ],
+      },
+      {
+        block: 'p',
+        text: 'Four suits, each holding 3 + 2 + 1 + 1 = 7 points, makes 28 in all. Keep an eye on where the Jacks and 9s go — that is where the points live.',
+      },
+    ],
+  },
+  {
+    kind: 'intro',
+    title: 'A few words to know',
+    blocks: [
+      {
+        block: 'p',
+        text: 'A hand of Kerala 28 is played in small rounds. Here are the words the rest of this guide will use — nothing else assumed.',
+      },
+      {
+        block: 'glossary',
+        items: [
+          {
+            term: 'Trick',
+            def: 'One mini-round: each of the four players lays down a single card, and the strongest card wins all four. Eight tricks make a full hand.',
+          },
+          {
+            term: 'Following suit',
+            def: 'You must play the same suit that was led if you have one. Only when you are out of that suit may you play something else.',
+          },
+          {
+            term: 'Trump',
+            def: 'One suit is secretly chosen as trump. Any trump card beats every card of the other three suits, however high.',
+          },
+          {
+            term: 'Bid / contract',
+            def: 'Before play, you promise how many of the 28 points your team will capture. The highest promise becomes the contract you must live up to.',
+          },
+        ],
+      },
+      {
+        block: 'p',
+        text: 'One surprise: strength follows the points. Because the Jack and 9 are worth the most, they are also the strongest cards. Every suit ranks J, 9, A, 10, then K, Q, 8, 7 — high to low.',
+      },
+    ],
+  },
+  {
+    kind: 'intro',
+    title: 'How one hand flows',
+    blocks: [
+      { block: 'flow', steps: ['Bid for the contract', 'Choose a secret trump', 'Play eight tricks', 'Score the hand'] },
+      {
+        block: 'p',
+        text: 'The highest bidder wins the contract, picks the trump suit in secret, and then all eight tricks are played out. At the end you count the points your team captured to see if the contract was met. Bids run from 14 up to 28; a bid of 20 to 24 is called an honours bid — a bigger promise, worth more when you make it.',
+      },
+      {
+        block: 'p',
+        text: 'That is the whole shape of it. Now watch one hand unfold, one moment at a time. You will sit in the seat marked “You” — tap Next to be dealt in.',
+      },
+    ],
+  },
+  {
     kind: 'table',
     title: 'Four cards, then bid',
     caption:
-      'Everyone gets 4 cards first. Bid how many of the 28 card points your team will capture — 14 minimum. You open this auction, so you must bid.',
+      'A hand opens with just 4 cards each (you get 8 in total, dealt in two rounds). Your bid is a promise: name how many of the deck’s 28 points your team will capture — 14 is the smallest promise allowed. As the opener you cannot pass, so you must name a number.',
     msg: state(view({}), OPENING_BIDS),
   },
   {
     kind: 'table',
     title: 'You hold the contract',
     caption:
-      'You bid 16 and the rest passed. As high bidder you now hide one card face-down — its suit becomes the secret trump.',
+      'You bid 16 and everyone else passed, so 16 is your contract — your team must capture at least 16 points this hand. As the winning bidder you now hide one card face-down; its suit becomes the trump, and only you know it.',
     msg: state(view({ phase: 'trump_selection', highBid: { seat: 0, value: 16 } }), [
       { type: 'SET_TRUMP', seat: 0, card: 'JH' },
       { type: 'SET_TRUMP', seat: 0, card: '9H' },
@@ -78,7 +183,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     kind: 'table',
     title: 'Trump set — four more cards each',
     caption:
-      'Your A♠ waits face-down beside your hand; nobody else knows the suit. Everyone gets 4 more cards and play begins. Only your own cards are ever face-up.',
+      'Your A♠ waits face-down beside your hand — its suit, spades, is now trump and can beat any other suit, but nobody else knows that yet. Everyone is dealt 4 more cards and play begins. Only your own cards are ever face-up to you.',
     msg: state(
       view({
         phase: 'playing',
@@ -95,7 +200,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     kind: 'table',
     title: 'Jack beats everything',
     caption:
-      'You led J♥ and took the trick — ranks run J, 9, A, 10, K, Q, 8, 7. The jack is worth 3 points to your team.',
+      'The player who wins a trick leads the next one. You led the J♥, everyone had to follow with a heart, and your Jack — the highest card in the suit — won all four. Ranks run J, 9, A, 10, K, Q, 8, 7, so the Jack is worth 3 points to your team.',
     msg: {
       type: 'events',
       v: 1,
@@ -121,7 +226,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     kind: 'table',
     title: "Can't follow? CALL TRUMP appears",
     caption:
-      "Later, Thankachen leads K♦ and you have no diamonds. Only now does the CALL TRUMP button exist — revealing the hidden card is how trump enters the game. (You may also just discard.)",
+      "Later, Thankachen leads the K♦ and you have no diamonds left to follow with. This is the moment trump matters: since you can't follow suit, the CALL TRUMP button appears. Calling it reveals your hidden card and turns its suit into everyone's trump. (You could also just throw a card away instead.)",
     msg: state(
       view({
         phase: 'playing',
@@ -178,6 +283,6 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     kind: 'ranks',
     title: 'The strange rank order',
     caption:
-      'Every suit ranks J, 9, A, 10, K, Q, 8, 7 — high to low. Points: J=3, 9=2, A=1, 10=1, others 0. The deck totals 28 points, which names the game.',
+      'The order looks odd at first, but it follows the points: the cards worth the most are also the strongest. Every suit ranks J, 9, A, 10, K, Q, 8, 7 — high to low. Add the points across all four suits and the deck totals 28, which names the game.',
   },
 ];
