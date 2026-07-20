@@ -418,6 +418,7 @@ export function TableView(props: TableViewProps) {
         isSelf={seat === self}
         plate={pos}
         isCaller={callerSeat === seat}
+        passed={view.phase === 'bidding' && view.passed[seat]}
         emote={emoteFor(seat)}
         onEmoteDone={props.onEmoteDone}
       />

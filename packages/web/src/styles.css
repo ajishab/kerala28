@@ -246,6 +246,9 @@ h1, h2 { margin: 0.2em 0; }
 .seat-badge.trump-caller .seat-name::after { content: ' ✦'; color: var(--kasavu); }
 .seat-badge.off { border-style: dashed; border-color: var(--chrome-line-strong); }
 .seat-badge.off .avatar { opacity: 0.5; }
+/* passed (bidding elimination): seat visibly drops out of the auction */
+.seat-badge.passed { border-style: dashed; opacity: 0.62; }
+.seat-badge.passed .avatar { opacity: 0.5; }
 .seat-badge.plate { position: absolute; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
 .plate-top { top: 10px; left: 50%; transform: translateX(-50%); }
 .plate-left { left: 10px; top: 26%; flex-direction: column; max-width: 96px; }
@@ -261,6 +264,7 @@ h1, h2 { margin: 0.2em 0; }
   background: rgba(246, 241, 227, 0.16); border-radius: var(--radius-pill); padding: 1px 8px;
   font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: var(--ls-caps);
 }
+.seat-chip.passed { background: var(--chrome-line-strong); color: var(--text-hi); }
 .seat-count { color: var(--paper-dim); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 /* emote bubble — absolute, so appearing/clearing never reflows the felt */
 .emote-slot {

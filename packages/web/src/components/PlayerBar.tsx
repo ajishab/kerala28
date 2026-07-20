@@ -34,7 +34,7 @@ export function PlayerBar(props: PlayerBarProps) {
   const tricks = view.trickCounts[teamOf(info.seat)];
   return (
     <div
-      class={`seat-badge player-bar${isTurn ? ' turn' : ''}${isCaller ? ' trump-caller' : ''}`}
+      class={`seat-badge player-bar${isTurn ? ' turn' : ''}${isCaller ? ' trump-caller' : ''}${view.phase === 'bidding' && view.passed[info.seat] ? ' passed' : ''}`}
       data-testid={`seat-${info.seat}`}
       data-seat={String(info.seat)}
     >
@@ -46,6 +46,9 @@ export function PlayerBar(props: PlayerBarProps) {
         </span>
         <span class="bar-chips">
           <span class="seat-chip">Team {teamOf(info.seat) + 1}</span>
+          {view.phase === 'bidding' && view.passed[info.seat] && (
+            <span class="seat-chip passed" data-testid={`passed-badge-${info.seat}`}>passed</span>
+          )}
           <span class="seat-count">Tricks {tricks}</span>
         </span>
       </div>

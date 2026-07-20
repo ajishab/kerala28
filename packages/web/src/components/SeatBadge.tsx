@@ -47,6 +47,9 @@ export interface SeatBadgeProps {
   /** True for the seat that set the trump (view.highBid.seat once trumpSet) —
    *  wires the previously dormant .trump-caller CSS marker. */
   isCaller: boolean;
+  /** True during bidding once this seat has passed (eliminated from the
+   *  auction) — renders the "passed" chip and dims the plate. */
+  passed: boolean;
   emote: { id: number; kind: EmoteKind } | null;
   onEmoteDone(id: number): void;
 }
@@ -56,7 +59,7 @@ export interface SeatBadgeProps {
  *  strings — all load-bearing (table-render + reconnect/resign e2e). Status
  *  is never color-only: away-family seats get the chip TEXT + dimmed avatar
  *  + dashed border; the turn ring is doubled by sr-only text. */
-export function SeatBadge({ info, cards, isTurn, isSelf, plate, isCaller, emote, onEmoteDone }: SeatBadgeProps) {
+export function SeatBadge({ info, cards, isTurn, isSelf, plate, isCaller, passed, emote, onEmoteDone }: SeatBadgeProps) {
   const chip = !info.occupied
     ? 'open seat'
     : info.isBot
@@ -72,7 +75,7 @@ export function SeatBadge({ info, cards, isTurn, isSelf, plate, isCaller, emote,
   const name = isSelf ? 'You' : info.handle;
   return (
     <div
-      class={`seat-badge plate plate-${plate}${isTurn ? ' turn' : ''}${isCaller ? ' trump-caller' : ''}${off ? ' off' : ''}`}
+      class={`seat-badge plate plate-${plate}${isTurn ? ' turn' : ''}${isCaller ? ' trump-caller' : ''}${off ? ' off' : ''}${passed ? ' passed' : ''}`}
       data-testid={`seat-${info.seat}`}
       data-seat={String(info.seat)}
     >
@@ -83,6 +86,7 @@ export function SeatBadge({ info, cards, isTurn, isSelf, plate, isCaller, emote,
           {isTurn && <span class="sr-only"> — on turn</span>}
         </span>
         {chip !== null && <span class="seat-chip">{chip}</span>}
+        {passed && <span class="seat-chip passed" data-testid={`passed-badge-${info.seat}`}>passed</span>}
         {!isSelf && info.occupied && <span class="seat-count">{cards} cards</span>}
       </div>
       <EmoteSlot seat={info.seat} name={name} emote={emote} onEmoteDone={onEmoteDone} />

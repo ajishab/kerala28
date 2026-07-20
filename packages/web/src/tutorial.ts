@@ -28,6 +28,7 @@ function view(over: Partial<SeatView>): SeatView {
     hand: ['JH', '9H', 'AS', '7C'],
     handCounts: [4, 4, 4, 4],
     highBid: null,
+    passed: [false, false, false, false],
     trumpSet: false,
     trumpRevealed: false,
     trumpSuit: null,

@@ -319,6 +319,16 @@ describe('phase panels appear from legal, not client rules', () => {
     expect(screen.getByTestId('second-bid-sheet')).toBeTruthy();
   });
 
+  it('passed self (elimination): empty legal ⇒ no bid sheet, but the passed badge shows', async () => {
+    const sock = await mountTable();
+    act(() => {
+      sock.onStatus!({ kind: 'open', epoch: 1 });
+      sock.onMessage!(stateMsg(mkView({ passed: [true, false, false, false], turn: 1 }), []), 1);
+    });
+    expect(screen.queryByTestId('bid-sheet')).toBeNull(); // passed seat is never the turn ⇒ legal []
+    expect(screen.getByTestId('passed-badge-0')).toBeTruthy();
+  });
+
   it('mustPlayTrump renders the hint line', async () => {
     const sock = await mountTable();
     act(() => {

@@ -280,6 +280,38 @@ describe('bot/away chips', () => {
   });
 });
 
+describe('passed badge (bidding elimination)', () => {
+  it('a passed opponent plate shows its passed badge and the plate dims', () => {
+    renderTable({ view: mkView({ passed: [false, false, true, false] }), seats: mkSeats() });
+    expect(screen.getByTestId('passed-badge-2')).toBeTruthy();
+    expect(screen.getByTestId('seat-2').classList.contains('passed')).toBe(true);
+  });
+
+  it('the self seat, when passed, shows the passed chip in the player bar', () => {
+    renderTable({ view: mkView({ seat: 0, passed: [true, false, false, false] }), seats: mkSeats() });
+    const bar = screen.getByTestId('seat-0');
+    expect(bar.classList.contains('player-bar')).toBe(true); // self renders in the bar
+    expect(screen.getByTestId('passed-badge-0')).toBeTruthy();
+    expect(bar.classList.contains('passed')).toBe(true);
+  });
+
+  it('non-passed seats show no passed badge', () => {
+    renderTable({ view: mkView(), seats: mkSeats() });
+    expect(screen.queryByTestId('passed-badge-0')).toBeNull();
+    expect(screen.queryByTestId('passed-badge-1')).toBeNull();
+    expect(screen.queryByTestId('passed-badge-2')).toBeNull();
+    expect(screen.queryByTestId('passed-badge-3')).toBeNull();
+  });
+
+  it('outside bidding (playing phase) a truthy passed array shows NO badge', () => {
+    renderTable({ view: playingView({ passed: [true, true, true, false] }), seats: mkSeats() });
+    expect(screen.queryByTestId('passed-badge-0')).toBeNull();
+    expect(screen.queryByTestId('passed-badge-1')).toBeNull();
+    expect(screen.queryByTestId('passed-badge-2')).toBeNull();
+    expect(screen.queryByTestId('passed-badge-3')).toBeNull();
+  });
+});
+
 describe('lead-card ring (R3)', () => {
   it('playing phase with a card down: the leader’s card carries .lead; no live trick-context text', () => {
     const { container } = renderTable({
