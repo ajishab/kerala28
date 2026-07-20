@@ -59,7 +59,7 @@ describe('createGame', () => {
       // opener = nextSeat(dealer) is a hand-START property, NOT a per-move invariant
       // (the dealer legitimately casts the auction's 3rd pass and plays/leads during
       // tricks). Assert it once per hand, at the opener's first bidding decision:
-      if (s.phase === 'bidding' && s.highBid === null && s.passes === 0)
+      if (s.phase === 'bidding' && s.highBid === null && !s.passed.some(Boolean))
         expect(s.turn).toBe(((s.dealer + 1) % 4) as Seat); // opener = nextSeat(dealer)
       const before = s.handNumber;
       const r = applyMove(s, chooseBotMove(viewFor(s, s.turn), legalMoves(s, s.turn)));

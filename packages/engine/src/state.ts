@@ -29,7 +29,7 @@ export interface GameState {
   stock: CardId[];
   turn: Seat;
   highBid: { seat: Seat; value: number } | null;
-  passes: number;
+  passed: [boolean, boolean, boolean, boolean];
   trumpCard: CardId | null;
   trumpRevealed: boolean;
   mustPlayTrump: Seat | null;

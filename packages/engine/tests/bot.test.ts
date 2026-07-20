@@ -56,6 +56,7 @@ describe('bot', () => {
     return {
       seat: 2, phase: 'bidding', turn: 2, dealer: 0, handNumber: 1, target: 6,
       scores: [0, 0], hand, handCounts: [4, 4, 4, 4], highBid: { seat: 0, value: 16 },
+      passed: [false, false, false, false],
       trumpSet: false, trumpRevealed: false, trumpSuit: null, myTrumpCard: null,
       mustPlayTrump: false, trickLeader: 0, trick: [], trickCounts: [0, 0],
       capturedPoints: [0, 0], lastHandResult: null, winner: null,
@@ -87,7 +88,7 @@ describe('bot', () => {
     const view: SeatView = {
       seat: 0, phase: 'playing', turn: 0, dealer: 3, handNumber: 1, target: 6,
       scores: [0, 0], hand: ['JS', '9H', 'AD', '7C'], handCounts: [4, 4, 4, 4],
-      highBid: { seat: 0, value: 16 }, trumpSet: true, trumpRevealed: false,
+      highBid: { seat: 0, value: 16 }, passed: [false, false, false, false], trumpSet: true, trumpRevealed: false,
       trumpSuit: null, myTrumpCard: 'KS', mustPlayTrump: false, trickLeader: 0,
       trick: [], trickCounts: [0, 0], capturedPoints: [0, 0], lastHandResult: null, winner: null,
     };
@@ -114,7 +115,7 @@ describe('bot', () => {
     const view: SeatView = {
       seat: 2, phase: 'playing', turn: 2, dealer: 0, handNumber: 1, target: 6,
       scores: [0, 0], hand: ['KD', '7C', '8S', 'QC'], handCounts: [4, 4, 4, 4],
-      highBid: { seat: 2, value: 16 }, trumpSet: true, trumpRevealed: false,
+      highBid: { seat: 2, value: 16 }, passed: [false, false, false, false], trumpSet: true, trumpRevealed: false,
       trumpSuit: null, myTrumpCard: 'JD', mustPlayTrump: false, trickLeader: 1,
       trick: [{ seat: 1, card: '8H', afterReveal: false }], trickCounts: [0, 0],
       capturedPoints: [0, 0], lastHandResult: null, winner: null,
@@ -138,7 +139,7 @@ describe('bot', () => {
     const view: SeatView = {
       seat: 0, phase: 'playing', turn: 0, dealer: 3, handNumber: 1, target: 6,
       scores: [0, 0], hand: ['JS', '7C', '8D', 'KH'], handCounts: [4, 4, 4, 4],
-      highBid: { seat: 0, value: 16 }, trumpSet: true, trumpRevealed: false,
+      highBid: { seat: 0, value: 16 }, passed: [false, false, false, false], trumpSet: true, trumpRevealed: false,
       trumpSuit: null, myTrumpCard: '9S', mustPlayTrump: false, trickLeader: 0,
       trick: [], trickCounts: [0, 0], capturedPoints: [0, 0], lastHandResult: null, winner: null,
     };

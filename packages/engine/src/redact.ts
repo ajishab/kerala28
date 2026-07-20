@@ -7,6 +7,7 @@ export interface SeatView {
   handNumber: number; target: number; scores: [number, number];
   hand: CardId[]; handCounts: [number, number, number, number];
   highBid: { seat: Seat; value: number } | null;
+  passed: [boolean, boolean, boolean, boolean];
   trumpSet: boolean; trumpRevealed: boolean;
   trumpSuit: Suit | null;
   myTrumpCard: CardId | null;
@@ -39,6 +40,7 @@ export function viewFor(s: GameState, seat: Seat): SeatView {
     hand: [...s.hands[seat]],
     handCounts: s.hands.map((h) => h.length) as SeatView['handCounts'],
     highBid: s.highBid ? { ...s.highBid } : null,
+    passed: [...s.passed],   // PUBLIC — every player sees who dropped out
     trumpSet: s.trumpCard !== null,
     trumpRevealed: s.trumpRevealed,
     trumpSuit: s.trumpRevealed && s.trumpCard ? suitOf(s.trumpCard) : null,

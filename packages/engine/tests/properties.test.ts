@@ -69,7 +69,7 @@ describe('engine properties', () => {
         while (s.phase !== 'match_complete' && guard++ < 20000) {
           const legal = legalMoves(s, s.turn);
           const seed = seedFrom(
-            `${name}-${g}-h${s.handNumber}-${s.phase}-p${s.passes}-t${s.trickCounts[0] + s.trickCounts[1]}-c${s.trick.length}-${s.turn}`,
+            `${name}-${g}-h${s.handNumber}-${s.phase}-p${s.passed.filter(Boolean).length}-t${s.trickCounts[0] + s.trickCounts[1]}-c${s.trick.length}-${s.turn}`,
           );
           const move = chooseBotMove(viewFor(s, s.turn), legal, PERSONALITIES[name], seed);
           expect(legal).toContainEqual(move); // THE safety invariant

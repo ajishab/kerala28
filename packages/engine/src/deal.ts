@@ -11,7 +11,7 @@ export function dealNewHand(s: GameState): GameEvent[] {
   s.phase = 'bidding';
   s.turn = nextSeat(s.dealer);
   s.highBid = null;
-  s.passes = 0;
+  s.passed = [false, false, false, false];
   s.trumpCard = null;
   s.trumpRevealed = false;
   s.mustPlayTrump = null;
@@ -47,7 +47,7 @@ export function createGame(
     stock: [],
     turn: nextSeat(startDealer),
     highBid: null,
-    passes: 0,
+    passed: [false, false, false, false],
     trumpCard: null,
     trumpRevealed: false,
     mustPlayTrump: null,

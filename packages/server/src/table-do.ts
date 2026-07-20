@@ -136,7 +136,7 @@ const PERSONALITY_POOL: readonly PersonalityName[] = ['Sharp', 'Bold', 'Wildcard
  *  `seat` is in the key so two Wildcards on different seats never collide. */
 function botDecisionSeed(gameSeed: string, st: GameState, seat: Seat): number {
   const completedTricks = st.trickCounts[0] + st.trickCounts[1];
-  return seedFrom(`${gameSeed}|${seat}|h${st.handNumber}|${st.phase}|p${st.passes}|t${completedTricks}|c${st.trick.length}`);
+  return seedFrom(`${gameSeed}|${seat}|h${st.handNumber}|${st.phase}|p${st.passed.filter(Boolean).length}|t${completedTricks}|c${st.trick.length}`);
 }
 const EMOTE_INTERVAL_MS = 2_000;
 /** Idle-teardown grace: after a table becomes done (match over + fully flushed +

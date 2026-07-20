@@ -6,6 +6,15 @@ import type { GameEvent, GameState, Move, MoveResult } from './state';
 
 const err = (error: string): MoveResult => ({ ok: false, error });
 
+/** The next seat, counter-clockwise from `from`, that has NOT passed.
+ *  Precondition: ≥1 non-passed seat exists (guaranteed at every call site —
+ *  engine.md §2). Skips passed seats; terminates in ≤3 hops. */
+function nextActiveSeat(s: GameState, from: Seat): Seat {
+  let seat = nextSeat(from);
+  while (s.passed[seat]) seat = nextSeat(seat);
+  return seat;
+}
+
 export function applyMove(state: GameState, move: Move): MoveResult {
   const s: GameState = structuredClone(state);
   const events: GameEvent[] = [];
@@ -29,7 +38,7 @@ export function applyMove(state: GameState, move: Move): MoveResult {
 
 function applyBidding(s: GameState, move: Move, events: GameEvent[]): MoveResult {
   const opener = nextSeat(s.dealer);
-  const auctionUntouched = s.highBid === null && s.passes === 0;
+  const auctionUntouched = s.highBid === null && !s.passed.some(Boolean);
 
   if (move.type === 'REDEAL') {
     if (move.seat !== opener || !auctionUntouched) return err('redeal_not_available');
@@ -40,24 +49,24 @@ function applyBidding(s: GameState, move: Move, events: GameEvent[]): MoveResult
   }
 
   if (move.type === 'BID') {
-    const min = s.highBid ? s.highBid.value + 1 : 14;
+    const min = s.highBid ? s.highBid.value + 1 : 14;                 // opener min 14 PRESERVED
     if (!Number.isInteger(move.value) || move.value < min || move.value > 28) return err('invalid_bid');
     s.highBid = { seat: move.seat, value: move.value };
-    s.passes = 0;
-    s.turn = nextSeat(s.turn);
+    // NO passed-status clearing — elimination is permanent.
+    s.turn = nextActiveSeat(s, move.seat);                           // advance to next NON-passed seat
     events.push({ type: 'bid', seat: move.seat, value: move.value });
     return { ok: true, state: s, events };
   }
 
   if (move.type === 'PASS') {
-    if (!s.highBid) return err('opener_must_bid');
-    s.passes += 1;
+    if (!s.highBid) return err('opener_must_bid');                   // opener cannot pass — PRESERVED
+    s.passed[move.seat] = true;                                      // permanent for the hand
     events.push({ type: 'passed', seat: move.seat });
-    if (s.passes >= 3) {
+    if (s.passed.filter(Boolean).length >= 3) {
       s.phase = 'trump_selection';
-      s.turn = s.highBid.seat;
+      s.turn = s.highBid.seat;                                       // survivor = last high bidder
     } else {
-      s.turn = nextSeat(s.turn);
+      s.turn = nextActiveSeat(s, move.seat);                         // skip passed seats
     }
     return { ok: true, state: s, events };
   }
